@@ -6,7 +6,8 @@ import { renderDashboard } from './views/dashboard.js';
 import { renderChoferes } from './views/choferes.js';
 import { renderReclutamiento } from './views/reclutamiento.js';
 import { renderMensajes } from './views/mensajes.js';
-import { cargarEstadoWa } from './wa.js';
+import { renderResumen } from './views/resumen.js';
+import { cargarEstadoWa, MENSAJERIA_ACTIVA } from './wa.js';
 import { renderActividad } from './views/actividad.js';
 import { renderImportar } from './views/importar.js';
 import { renderAdmin } from './views/admin.js';
@@ -27,9 +28,10 @@ export const usuarioNombre = (u) => S.data?.usuarios.find((x) => x.usuario === u
 
 const VISTAS = {
   dashboard: { label: 'Inicio', icon: 'home', render: renderDashboard },
+  resumen: { label: 'Resumen semanal', corto: 'Resumen', icon: 'note', render: renderResumen },
   choferes: { label: 'Asignaciones', corto: 'Asignados', icon: 'car', render: renderChoferes },
   reclutamiento: { label: 'Reclutamiento', corto: 'Reclutas', icon: 'users', render: renderReclutamiento },
-  mensajes: { label: 'Mensajes', corto: 'Mensajes', icon: 'wa', render: renderMensajes },
+  mensajes: { label: 'Mensajes', corto: 'Mensajes', icon: 'wa', render: renderMensajes, oculto: !MENSAJERIA_ACTIVA },
   actividad: { label: 'Actividad', icon: 'pulse', render: renderActividad },
   importar: { label: 'Importar', icon: 'upload', render: renderImportar }, // todo el equipo puede importar los Excel de DiDi
   admin: { label: 'Administración', corto: 'Admin', icon: 'gear', render: renderAdmin, admin: true },
@@ -44,7 +46,7 @@ export async function cargar({ silencioso = false } = {}) {
   const data = await api('/bootstrap');
   S.data = data; S.yo = data.yo; S.version = data.version; S.sincronizado = new Date();
   S.d = derivar(data);
-  await cargarEstadoWa();
+  if (MENSAJERIA_ACTIVA) await cargarEstadoWa();
   if (!silencioso) render(); else rerender();
 }
 /** Recarga tras una acción propia, conservando la vista. */
@@ -129,7 +131,7 @@ function renderLogin(msg = '') {
 // ---------------------------------------------------------------- layout
 function navHtml(clase) {
   const v = vistaActual();
-  return Object.entries(VISTAS).filter(([, x]) => !x.admin || esAdmin()).map(([k, x]) => {
+  return Object.entries(VISTAS).filter(([, x]) => (!x.admin || esAdmin()) && !x.oculto).map(([k, x]) => {
     let badge = '';
     if (k === 'mensajes') {
       const n = [...S.d.values()].filter((d) => d.ch.wa_no_leidos > 0).length;
@@ -199,7 +201,7 @@ export function render() {
   if (!S.data) return;
   if (!$('#nav')) shell();
   let v = vistaActual();
-  if (!VISTAS[v] || (VISTAS[v].admin && !esAdmin())) { v = 'dashboard'; }
+  if (!VISTAS[v] || VISTAS[v].oculto || (VISTAS[v].admin && !esAdmin())) { v = 'dashboard'; }
   $('#nav').innerHTML = navHtml(); $('#mnav').innerHTML = navHtml('m');
   const el = $('#view');
   el.dataset.vista = v;

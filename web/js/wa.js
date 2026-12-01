@@ -4,7 +4,9 @@ import { api } from './api.js';
 import { esc, icon, modal, toast, titulo, celBonito } from './util.js';
 import { variables } from './logic.js';
 
-export const waListo = () => !!S.wa?.configurado;
+// Mensajería por la API oficial de WhatsApp: oculta por ahora (cambiar a true para volver a mostrarla).
+export const MENSAJERIA_ACTIVA = false;
+export const waListo = () => MENSAJERIA_ACTIVA && !!S.wa?.configurado;
 export const plantillasAprobadas = () => (S.wa?.plantillas || []).filter((p) => p.estado === 'APPROVED');
 export const ventanaAbierta = (ch) => !!(ch.wa_ventana_hasta && ch.wa_ventana_hasta > new Date().toISOString());
 

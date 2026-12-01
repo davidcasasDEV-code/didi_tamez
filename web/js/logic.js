@@ -46,26 +46,28 @@ export function docsPendientes(ch) {
 }
 
 /**
- * Parte de Reclutamiento de una persona vista desde un reclutador (o desde todo el equipo si u = '').
- * Devuelve { esperando, conduciendo, sinCarro } — puede estar en varias a la vez si viene en varias pestañas.
+ * Parte de Reclutamiento de una persona. Cada recluta cuenta para UNA sola persona: su "Reclutado por" (dueño),
+ * y la pestaña (esperando / conduciendo) se toma del Excel de ese dueño. Así no se repiten entre reclutadores.
+ * u = reclutador que se está viendo ('' = todo el equipo). Devuelve { esperando, conduciendo, sinCarro, estatusHoja }.
  */
 export function partesRecluta(d, u = '') {
   const ch = d.ch; const listas = ch.listas || {};
-  const hojas = u ? listas[u] || [] : Object.values(listas).flat();
+  const nada = { esperando: false, conduciendo: false, sinCarro: false, estatusHoja: false };
+  if (u && ch.reclutado_por !== u) return nada;
+  const dueno = ch.reclutado_por;
+  const hojas = (dueno && listas[dueno]?.length ? listas[dueno] : Object.values(listas).flat());
   if (hojas.length) {
+    // Si en el Excel del dueño viene en "conduciendo" (aunque también esté en otra pestaña), cuenta como conduciendo.
+    const conduciendo = hojas.some((h) => /conduc/i.test(h));
     return {
-      esperando: hojas.some((h) => !/conduc/i.test(h)),
-      conduciendo: hojas.some((h) => /conduc/i.test(h)),
-      sinCarro: hojas.some((h) => /sin carro/i.test(h)),
-      estatusHoja: hojas.some((h) => /esperando/i.test(h)),
+      conduciendo, esperando: !conduciendo,
+      sinCarro: !conduciendo && hojas.some((h) => /sin carro/i.test(h)),
+      estatusHoja: !conduciendo && hojas.some((h) => /esperando/i.test(h)),
     };
   }
-  // Sin lista de Excel: altas manuales (por su reclutador) o registros de DiDi sin reclutador
-  if (u && ch.reclutado_por !== u) return { esperando: false, conduciendo: false, sinCarro: false, estatusHoja: false };
-  if (u && Object.keys(listas).length === 0 && ch.reclutado_por === u) {
-    return { esperando: d.cats.has('rec_esperando'), conduciendo: d.cats.has('rec_conduciendo'), sinCarro: false, estatusHoja: false };
-  }
-  return { esperando: d.cats.has('rec_esperando'), conduciendo: d.cats.has('rec_conduciendo'), sinCarro: /sin carro/i.test(ch.hoja_equipo || ''), estatusHoja: false };
+  // Sin lista de Excel: altas manuales o registros de DiDi
+  const conduciendo = d.cats.has('rec_conduciendo') && !d.cats.has('rec_esperando');
+  return { conduciendo, esperando: !conduciendo, sinCarro: !conduciendo && /sin carro/i.test(ch.hoja_equipo || ''), estatusHoja: false };
 }
 const enEquipo = (d) => !!d.ch.reclutado_por || Object.keys(d.ch.listas || {}).length > 0;
 export { enEquipo };
