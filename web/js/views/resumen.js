@@ -38,7 +38,8 @@ export async function renderResumen(el) {
   el.innerHTML = `<div class="topbar"><div><h1>Resumen semanal</h1><div class="muted">Todo el equipo · ${esc(semanaLabelInfo(w, S.data.semanas_info))} · ${fechaCorta(ini)} – ${fechaCorta(new Date(fin - 1))}</div></div>
     <div class="spacer"></div>
     <div class="tabs" style="margin:0">${semanas.map((s) => `<button class="tab ${s === w ? 'active' : ''}" data-sem="${s}">${semanaLabel(s)}</button>`).join('')}</div>
-    <button class="btn" id="rsexp">${icon('down')} Exportar Excel</button></div>
+    <button class="btn" id="rsexp">${icon('down')} Exportar Excel</button>
+    <button class="btn primary" id="rspdf">${icon('doc')} Reporte ejecutivo PDF</button></div>
     <div id="rsbody"><div class="muted">Cargando…</div></div>`;
   el.querySelectorAll('[data-sem]').forEach((b) => (b.onclick = () => { S.ui.resSemana = b.dataset.sem; renderResumen(el); }));
 
@@ -52,6 +53,12 @@ export async function renderResumen(el) {
   const body = el.querySelector('#rsbody'); if (!body) return;
   body.innerHTML = pintar(R, w, wPrev);
   el.querySelector('#rsexp').onclick = () => exportar(R, w);
+  el.querySelector('#rspdf').onclick = async (e) => {
+    const b = e.currentTarget; b.disabled = true; const t = b.innerHTML; b.textContent = 'Generando…';
+    try { const { reportePdf } = await import('../reporte_pdf.js'); await reportePdf(R, w, wPrev, ini, fin); }
+    catch (err) { toast(`No se pudo generar el PDF: ${err.message}`, { tipo: 'err' }); }
+    b.disabled = false; b.innerHTML = t;
+  };
   body.querySelectorAll('[data-ir]').forEach((b) => (b.onclick = () => { location.hash = b.dataset.ir; }));
 }
 
@@ -97,7 +104,14 @@ function calcular(w, wPrev, evs) {
     const ps = reclutas.map((d) => partesRecluta(d, x.usuario));
     return { u: x.usuario, nombre: x.nombre, esperando: ps.filter((p) => p.esperando).length, conduciendo: ps.filter((p) => p.conduciendo).length, activados: activados.filter((a) => a.rec === x.usuario).length };
   }).filter((r) => r.esperando || r.conduciendo || r.activados);
-  return { op: op(w), opPrev: op(wPrev), segs: segs(w), segsPrev: segs(wPrev), contactos, porAsignado, activados, nuevos, porReclutador, kpis: S.data.general[w] || null, eventos: evs.length };
+  // Tendencia de las semanas en la base (para la gráfica del reporte)
+  const serie = [...S.data.semanas].reverse().map((sem) => ({ w: sem, ...op(sem), segs: segs(sem) })).filter((x) => x.n);
+  // Solo quien sí registró contactos
+  for (const [k, x] of Object.entries(contactos)) if (!(x.whatsapp + x.llamada + x.visita)) delete contactos[k];
+  // Indicadores DiDi sin duplicados (el archivo de Recompensas repite algunas filas)
+  const vistos = new Set();
+  const kpis = (S.data.general[w] || []).filter((k) => { const c = `${k.indicador}|${k.actual}`; if (vistos.has(c)) return false; vistos.add(c); return true; });
+  return { serie, op: op(w), opPrev: op(wPrev), segs: segs(w), segsPrev: segs(wPrev), contactos, porAsignado, activados, nuevos, porReclutador, kpis: kpis.length ? kpis : null, eventos: evs.length };
 }
 
 const delta = (a, b, money = false) => {
