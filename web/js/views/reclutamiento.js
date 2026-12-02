@@ -125,7 +125,7 @@ export function renderReclutamiento(el) {
 
   ${reclutados.length ? `<div class="card" style="margin-bottom:14px">
     <div class="card-h"><h2 style="flex:1">Por reclutador</h2><span class="small muted">Conteo por pestaña de su Excel · Activados = primer viaje reportado por DiDi, para quien aparece en "Reclutado por"</span></div>
-    <div class="table-wrap" style="border:0"><table class="t"><thead><tr><th>Reclutador</th><th class="num">Esperando status</th><th class="num">Aprobados sin carro</th><th class="num">Conduciendo</th>${semanasAct.map((w) => `<th class="num">Activados ${semanaLabel(w)}</th>`).join('')}<th class="num">Total activados</th></tr></thead><tbody>
+    <div class="table-wrap" style="border:0"><table class="t resp"><thead><tr><th>Reclutador</th><th class="num">Esperando status</th><th class="num">Aprobados sin carro</th><th class="num">Conduciendo</th>${semanasAct.map((w) => `<th class="num">Activados ${semanaLabel(w)}</th>`).join('')}<th class="num">Total activados</th></tr></thead><tbody>
       ${filasAct.map((r) => `<tr data-rec="${esc(r.u)}"><td>${recHtml(r.u)}</td><td class="num">${r.hojaEsp}</td><td class="num">${r.sinCarro || '—'}</td><td class="num">${r.cond}</td>${r.porSem.map((n) => `<td class="num"><b>${n || '—'}</b></td>`).join('')}<td class="num"><b>${r.act}</b></td></tr>`).join('')}
     </tbody></table></div></div>` : `<div class="card" style="margin-bottom:14px"><b>Aún no hay reclutas registrados.</b> <span class="muted">Importa tu Excel de reclutas en Importar, o da de alta uno por uno con “+ Nuevo recluta”.</span></div>`}
 

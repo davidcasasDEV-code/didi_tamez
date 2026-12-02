@@ -76,10 +76,10 @@ function pintar(dr, d) {
     </div>
 
     ${ws.length ? `<div class="card"><h3 style="margin-bottom:8px">Comparativa por semana</h3>
-      <table class="t"><thead><tr><th></th>${ws.map((w, i) => `<th class="num">${semanaLabel(w)}${i === 0 ? ' (última)' : ''}</th>`).join('')}</tr></thead><tbody>
+      <div class="table-wrap" style="border:0"><table class="t"><thead><tr><th></th>${ws.map((w, i) => `<th class="num">${semanaLabel(w)}${i === 0 ? ' (última)' : ''}</th>`).join('')}</tr></thead><tbody>
       ${fila('Viajes', 'viajes')}${fila('Horas conectado (TSH)', 'tsh', 1)}${fila('Ingreso por viajes', 'ingreso', 0, true)}
       ${ws.some((w) => m[w]?.iph) ? fila('Ingreso por hora', 'iph', 0, true) : ''}
-      </tbody></table>
+      </tbody></table></div>
       <div class="small muted" style="margin-top:6px">Última semana vs. promedio de las previas: viajes ${pct(d.trend.viajes)}, ingreso ${pct(d.trend.ingreso)}, horas ${pct(d.trend.tsh)}</div></div>` : ''}
 
     ${c.docs ? `<div class="card"><h3 style="margin-bottom:8px">Documentos</h3><div class="docs">

@@ -239,3 +239,12 @@ async function iniciar() {
 }
 
 if (getToken()) iniciar(); else renderLogin();
+
+// Tablas "resp": en celular cada celda muestra el nombre de su columna (ver styles.css). Se etiquetan solas al pintarse.
+function etiquetarTablas(root = document) {
+  root.querySelectorAll?.('table.t.resp').forEach((t) => {
+    const hs = [...t.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+    t.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => { if (hs[i] && !td.dataset.label) td.dataset.label = hs[i]; }));
+  });
+}
+new MutationObserver((muts) => { if (muts.some((m) => m.addedNodes.length)) etiquetarTablas(); }).observe(document.body, { childList: true, subtree: true });

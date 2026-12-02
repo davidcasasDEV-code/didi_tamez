@@ -53,7 +53,7 @@ function hallazgos(R, w, wPrev) {
   if (cont.length) {
     const tot = new Set(cont.flatMap((x) => [...x.choferes])).size;
     const top = cont.sort((a, b) => b.choferes.size - a.choferes.size)[0];
-    out.push(`El equipo contactó a ${n0(tot)} choferes distintos; quien más contactó fue ${limpio(top.nombre)} (${top.choferes.size}).`);
+    out.push(R.rec ? `${limpio(R.recNombre)} contactó a ${n0(tot)} choferes distintos en la semana.` : `El equipo contactó a ${n0(tot)} choferes distintos; quien más contactó fue ${limpio(top.nombre)} (${top.choferes.size}).`);
   } else out.push('No se registraron contactos en el portal durante la semana.');
   if (R.activados.length) {
     const por = {}; R.activados.forEach((a) => { const k2 = a.rec ? usuarioNombre(a.rec) : 'Sin reclutador'; por[k2] = (por[k2] || 0) + 1; });
@@ -77,7 +77,7 @@ export async function reportePdf(R, w, wPrev, ini, fin) {
   setC([255, 255, 255]); doc.setFont('helvetica', 'bold'); doc.setFontSize(17);
   doc.text('Reporte ejecutivo semanal', M + 21, 14);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
-  doc.text('Autos Tamez · Aliado Autorizado de DiDi · Monterrey', M + 21, 20.5);
+  doc.text(limpio(`Autos Tamez · Aliado Autorizado de DiDi · ${R.rec ? `Reporte de ${R.recNombre}` : 'Todo el equipo'}`), M + 21, 20.5);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
   doc.text(limpio(semanaLabelInfo(w, S.data.semanas_info)), W - M, 14, { align: 'right' });
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5);
@@ -99,7 +99,7 @@ export async function reportePdf(R, w, wPrev, ini, fin) {
   y += 3;
 
   // ---------- tarjetas de indicadores
-  titulo2(`Asignaciones · ${n0(R.op?.n)} conductores asignados`);
+  titulo2(limpio(`Asignaciones · ${R.rec ? `asignados a ${R.recNombre}: ` : ''}${n0(R.op?.n)} conductores`));
   const o = R.op || {}; const p = R.opPrev || {};
   const total = (R.kpis || []).find((x) => /total/i.test(x.indicador));
   const tarjetas = [
@@ -158,6 +158,30 @@ export async function reportePdf(R, w, wPrev, ini, fin) {
     y = gy + gh + 16;
   }
 
+  // ---------- radar de desempeño del equipo
+  const COL = [[255, 80, 0], [29, 95, 209], [19, 138, 77], [142, 68, 173], [192, 57, 43], [22, 160, 133]];
+  if (R.radar) {
+    salto(95); titulo2('Desempeño del equipo (100% = el mejor en cada eje)');
+    const cx = W / 2, cy = y + 40, r0 = 32, n = R.radar.ejes.length;
+    const pto = (i, v) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / n; return [cx + Math.cos(a) * r0 * v, cy + Math.sin(a) * r0 * v]; };
+    const poligono = (pts, estilo) => doc.lines(pts.slice(1).map((p, i) => [p[0] - pts[i][0], p[1] - pts[i][1]]), pts[0][0], pts[0][1], [1, 1], estilo, true);
+    doc.setDrawColor(...C.linea); doc.setLineWidth(0.25);
+    [0.25, 0.5, 0.75, 1].forEach((k) => poligono(R.radar.ejes.map((_, i) => pto(i, k)), 'S'));
+    R.radar.ejes.forEach((e, i) => {
+      const [x, yy] = pto(i, 1); doc.line(cx, cy, x, yy);
+      const [lx, ly] = pto(i, 1.22); setC(C.gris); doc.setFontSize(7.8); doc.setFont('helvetica', 'normal');
+      doc.text(limpio(e), lx, ly + 1, { align: Math.abs(lx - cx) < 3 ? 'center' : lx > cx ? 'left' : 'right' });
+    });
+    R.radar.filas.forEach((fila, k) => {
+      const col = COL[k % COL.length]; const pts = fila.valores.map((v, i) => pto(i, Math.max(0.03, v)));
+      doc.setGState(new doc.GState({ opacity: 0.18 })); doc.setFillColor(...col); poligono(pts, 'F');
+      doc.setGState(new doc.GState({ opacity: 1 })); doc.setDrawColor(...col); doc.setLineWidth(0.6); poligono(pts, 'S');
+    });
+    let lx = M; const ly = cy + r0 + 12;
+    R.radar.filas.forEach((fila, k) => { doc.setFillColor(...COL[k % COL.length]); doc.rect(lx, ly - 2.4, 3, 3, 'F'); setC(C.texto); doc.setFontSize(8.5); doc.text(limpio(fila.nombre), lx + 4.5, ly); lx += doc.getTextWidth(limpio(fila.nombre)) + 12; });
+    y = ly + 8;
+  }
+
   // ---------- tablas
   const tabla = (head, body, opts = {}) => {
     doc.autoTable({
@@ -168,6 +192,10 @@ export async function reportePdf(R, w, wPrev, ini, fin) {
     });
     y = doc.lastAutoTable.finalY + 8;
   };
+  if (R.radar) {
+    tabla(['Persona', ...R.radar.ejes], R.radar.filas.map((f) => [limpio(f.nombre), ...f.crudos.map((v, i) => (i === 2 ? pct(v) : n0(v)))]),
+      { styles: { fontSize: 7.8, cellPadding: 1.5 }, columnStyles: Object.fromEntries(R.radar.ejes.map((_, i) => [i + 1, { halign: 'right' }])) });
+  }
 
   const conMeta = (R.kpis || []).filter((k) => (k.target != null && k.target !== '') || /total/i.test(k.indicador));
   const otros = (R.kpis || []).filter((k) => !conMeta.includes(k));
@@ -182,6 +210,13 @@ export async function reportePdf(R, w, wPrev, ini, fin) {
   if (otros.length) {
     salto(25);
     tabla(['Otros datos de DiDi (recompensas)', 'Valor'], otros.map((k) => [limpio(k.indicador), n1(k.actual)]), { columnStyles: { 1: { halign: 'right' } } });
+  }
+
+  if (R.caidas?.length) {
+    salto(30); titulo2('Mayor caída de viajes (contactar primero)');
+    tabla(['Conductor', 'Viajes antes', 'Viajes ahora', 'Caída', 'Segmento', 'Asignado a'],
+      R.caidas.map((c) => [limpio(titulo(c.nombre || '')), n0(c.antes), n0(c.ahora), `-${n0(c.caida)}`, c.seg || '-', limpio(c.asignado ? usuarioNombre(c.asignado) : 'Sin asignar')]),
+      { columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right', textColor: C.mal }, 4: { halign: 'center' } } });
   }
 
   const cont = Object.entries(R.contactos);
@@ -221,5 +256,5 @@ export async function reportePdf(R, w, wPrev, ini, fin) {
     doc.text(limpio(`Generado el ${gen} por ${S.yo.nombre} · Portal Choferes Tamez · Uso interno, contiene datos personales`), M, 291.5);
     doc.text(`Página ${i} de ${paginas}`, W - M, 291.5, { align: 'right' });
   }
-  doc.save(`Reporte_ejecutivo_${w}_Autos_Tamez.pdf`);
+  doc.save(`Reporte_ejecutivo_${w}${R.rec ? `_${R.recNombre.replace(/s+/g, '_')}` : ''}_Autos_Tamez.pdf`);
 }

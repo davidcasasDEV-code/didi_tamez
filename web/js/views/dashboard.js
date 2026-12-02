@@ -106,7 +106,7 @@ export function renderDashboard(el) {
         <div class="tabs" style="margin:0">${fuentes.map((f) => `<button class="tab ${f === fuente ? 'active' : ''}" data-fuente="${f}">${FUENTE_LBL[f]}</button>`).join('')}</div></div>
       <div class="small muted" style="margin:-6px 0 6px">Promedio por conductor · ${fuente === 'asignados' ? 'lista semanal de conductores asignados' : fuente === 'productividad' ? 'nuevos conductores (Dashboard DiDi)' : 'conductores en recuperación'}</div>
       ${serie.length ? chartSemanas(serie) : '<div class="empty">Sin métricas semanales</div>'}
-      <div class="table-wrap" style="border:0"><table class="t" style="margin-top:8px"><thead><tr><th>Semana</th><th class="num">Conductores</th><th class="num">Viajes / cond.</th><th class="num">Ingreso / cond.</th><th class="num">Horas / cond.</th><th class="num">Con ≥1 viaje</th></tr></thead>
+      <div class="table-wrap" style="border:0"><table class="t resp" style="margin-top:8px"><thead><tr><th>Semana</th><th class="num">Conductores</th><th class="num">Viajes / cond.</th><th class="num">Ingreso / cond.</th><th class="num">Horas / cond.</th><th class="num">Con ≥1 viaje</th></tr></thead>
       <tbody>${serie.map((s, i) => `<tr style="cursor:default"><td><b>${semanaLabel(s.w)}</b></td><td class="num">${fmtNum(s.n)}</td>
         <td class="num nowrap">${fmtNum(s.vpc, 1)} ${delta(s.vpc, serie[i - 1]?.vpc)}</td><td class="num nowrap">${fmtMoney(s.ipc)} ${delta(s.ipc, serie[i - 1]?.ipc)}</td>
         <td class="num">${fmtNum(s.hpc, 1)}</td><td class="num nowrap">${fmtPct(s.n ? s.activos / s.n : null)}</td></tr>`).join('')}</tbody></table></div>
@@ -197,7 +197,7 @@ function cargaEquipo(todos) {
     return { u, total: mios.length, prio: prio.length, ok, ult };
   }).sort((a, b) => b.total - a.total);
   if (!filas.length) return '<div class="muted">Sin usuarios</div>';
-  return `<div class="table-wrap" style="border:0"><table class="t"><thead><tr><th>Reclutador</th><th class="num">Asignados</th><th class="num">Prioritarios</th><th>Avance semana</th><th>Último contacto</th></tr></thead><tbody>
+  return `<div class="table-wrap" style="border:0"><table class="t resp"><thead><tr><th>Reclutador</th><th class="num">Asignados</th><th class="num">Prioritarios</th><th>Avance semana</th><th>Último contacto</th></tr></thead><tbody>
   ${filas.map((f) => `<tr data-user="${esc(f.u.usuario)}"><td><div class="row" style="flex-wrap:nowrap">${avatar(f.u.nombre, f.u.usuario)}<b class="nowrap">${esc(f.u.nombre)}</b></div></td>
     <td class="num">${f.total}</td><td class="num">${f.prio}</td>
     <td style="min-width:120px"><div class="bar"><i style="width:${f.prio ? (f.ok / f.prio) * 100 : 0}%"></i></div><span class="small muted">${f.ok}/${f.prio}</span></td>

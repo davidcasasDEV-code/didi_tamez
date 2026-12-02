@@ -1,5 +1,5 @@
 // Resumen semanal global: indicadores DiDi, Asignaciones (los 300), contactos del equipo y Reclutamiento, por semana.
-import { S, usuarioNombre } from '../app.js';
+import { S, usuarioNombre, esAdmin as esAdminR } from '../app.js';
 import { api } from '../api.js';
 import { esc, icon, fmtNum, fmtMoney, fmtPct, toast, cargarXLSX, titulo, avatar } from '../util.js';
 import { semanaLabel, semanaLabelInfo, partesRecluta, enEquipo } from '../logic.js';
@@ -35,13 +35,19 @@ export async function renderResumen(el) {
   const conDatos = (s) => [...S.d.values()].some((d) => d.cats.has('asignacion') && S.data.metricas[d.ch.id]?.[s]);
   const wPrev = semanas.slice(idx + 1).find(conDatos) || null;
   const { ini, fin } = rangoSemana(w);
-  el.innerHTML = `<div class="topbar"><div><h1>Resumen semanal</h1><div class="muted">Todo el equipo · ${esc(semanaLabelInfo(w, S.data.semanas_info))} · ${fechaCorta(ini)} – ${fechaCorta(new Date(fin - 1))}</div></div>
+  // Filtro por persona: el administrador elige; un reclutador ve lo suyo
+  if (!esAdminR()) S.ui.resRec = S.yo.usuario;
+  const rec = S.ui.resRec || '';
+  const usuariosF = S.data.usuarios.filter((x) => x.activo);
+  el.innerHTML = `<div class="topbar"><div><h1>Resumen semanal</h1><div class="muted">${rec ? esc(usuarioNombre(rec)) : 'Todo el equipo'} · ${esc(semanaLabelInfo(w, S.data.semanas_info))} · ${fechaCorta(ini)} – ${fechaCorta(new Date(fin - 1))}</div></div>
     <div class="spacer"></div>
     <div class="tabs" style="margin:0">${semanas.map((s) => `<button class="tab ${s === w ? 'active' : ''}" data-sem="${s}">${semanaLabel(s)}</button>`).join('')}</div>
+    ${esAdminR() ? `<select class="input" id="rsrec" style="width:auto"><option value="">Todo el equipo</option>${usuariosF.map((x) => `<option value="${esc(x.usuario)}" ${rec === x.usuario ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select>` : ''}
     <button class="btn" id="rsexp">${icon('down')} Exportar Excel</button>
     <button class="btn primary" id="rspdf">${icon('doc')} Reporte ejecutivo PDF</button></div>
     <div id="rsbody"><div class="muted">Cargando…</div></div>`;
   el.querySelectorAll('[data-sem]').forEach((b) => (b.onclick = () => { S.ui.resSemana = b.dataset.sem; renderResumen(el); }));
+  el.querySelector('#rsrec')?.addEventListener('change', (e) => { S.ui.resRec = e.target.value; renderResumen(el); });
 
   // Contactos registrados por el equipo (historial) en el rango de la semana
   const desde = rangoSemana(semanas[semanas.length - 1]).ini.toISOString();
@@ -49,7 +55,7 @@ export async function renderResumen(el) {
     try { eventosCache = { desde, evs: await api(`/actividad?desde=${encodeURIComponent(desde)}`), t: Date.now() }; } catch (e) { toast(e.message, { tipo: 'err' }); }
   }
   const evs = eventosCache.evs.filter((e) => { const f = new Date(e.fecha); return f >= ini && f < fin; });
-  const R = calcular(w, wPrev, evs);
+  const R = calcular(w, wPrev, evs, rec);
   const body = el.querySelector('#rsbody'); if (!body) return;
   body.innerHTML = pintar(R, w, wPrev);
   el.querySelector('#rsexp').onclick = () => exportar(R, w);
@@ -62,10 +68,12 @@ export async function renderResumen(el) {
   body.querySelectorAll('[data-ir]').forEach((b) => (b.onclick = () => { location.hash = b.dataset.ir; }));
 }
 
-function calcular(w, wPrev, evs) {
+function calcular(w, wPrev, evsTodos, rec = '') {
   const u = S.data.umbrales; const todos = [...S.d.values()];
-  // ---- Asignaciones (lista de 300)
-  const asign = todos.filter((d) => d.cats.has('asignacion'));
+  const evs = rec ? evsTodos.filter((e) => e.usuario === rec) : evsTodos;
+  // ---- Asignaciones (lista de 300; si hay filtro, solo los asignados a esa persona)
+  const asignTodos = todos.filter((d) => d.cats.has('asignacion'));
+  const asign = rec ? asignTodos.filter((d) => d.ch.asignado_a === rec) : asignTodos;
   const op = (sem) => {
     if (!sem) return null;
     const ms = asign.map((d) => S.data.metricas[d.ch.id]?.[sem]).filter(Boolean);
@@ -94,24 +102,63 @@ function calcular(w, wPrev, evs) {
     const mios = asign.filter((d) => d.ch.asignado_a === x.usuario);
     const ids = new Set(evs.filter((e) => ['whatsapp', 'llamada', 'visita'].includes(e.tipo)).map((e) => e.id));
     return { u: x.usuario, nombre: x.nombre, asignados: mios.length, contactados: mios.filter((d) => ids.has(d.ch.id)).length };
-  }).filter((r) => r.asignados > 0);
+  }).filter((r) => r.asignados > 0 && (!rec || r.u === rec));
   // ---- Reclutamiento
-  const reclutas = todos.filter((d) => d.cats.has('recluta') && enEquipo(d));
+  const reclutasTodos = todos.filter((d) => d.cats.has('recluta') && enEquipo(d));
+  const reclutas = rec ? reclutasTodos.filter((d) => d.ch.reclutado_por === rec) : reclutasTodos;
   const { ini, fin } = rangoSemana(w);
   const activados = reclutas.filter((d) => d.ch.activado_semana === w).map((d) => ({ nombre: d.ch.nombre, id: d.ch.id, rec: d.ch.reclutado_por, primer: d.ch.fecha_primer_viaje }));
   const nuevos = reclutas.filter((d) => d.ch.reclutado_en && new Date(d.ch.reclutado_en) >= ini && new Date(d.ch.reclutado_en) < fin).length;
   const porReclutador = S.data.usuarios.filter((x) => x.activo).map((x) => {
     const ps = reclutas.map((d) => partesRecluta(d, x.usuario));
     return { u: x.usuario, nombre: x.nombre, esperando: ps.filter((p) => p.esperando).length, conduciendo: ps.filter((p) => p.conduciendo).length, activados: activados.filter((a) => a.rec === x.usuario).length };
-  }).filter((r) => r.esperando || r.conduciendo || r.activados);
+  }).filter((r) => (r.esperando || r.conduciendo || r.activados) && (!rec || r.u === rec));
+  // ---- Mayores caídas de viajes (asignados) contra su semana anterior con datos: lista para actuar
+  const caidas = asign.map((d) => {
+    const m = S.data.metricas[d.ch.id]?.[w]; const p = prevDe(d.ch.id, w);
+    if (!m || !p || !(+p.viajes > 0)) return null;
+    return { id: d.ch.id, nombre: d.ch.nombre, antes: +p.viajes, ahora: +m.viajes || 0, caida: (+p.viajes) - (+m.viajes || 0), asignado: d.ch.asignado_a, seg: segmentoSemana(m, p, u) };
+  }).filter((x) => x && x.caida > 0).sort((a, b) => b.caida - a.caida).slice(0, 10);
   // Tendencia de las semanas en la base (para la gráfica del reporte)
   const serie = [...S.data.semanas].reverse().map((sem) => ({ w: sem, ...op(sem), segs: segs(sem) })).filter((x) => x.n);
   // Solo quien sí registró contactos
   for (const [k, x] of Object.entries(contactos)) if (!(x.whatsapp + x.llamada + x.visita)) delete contactos[k];
+  // ---- Radar del equipo: cada eje se compara contra el mejor del equipo (100% = el más alto)
+  let radar = null;
+  if (!rec) {
+    const ejes = ['Choferes contactados', 'Contactos totales', 'Cobertura de asignados', 'Reclutas conduciendo', 'Reclutas esperando', 'Activados semana'];
+    const filas = S.data.usuarios.filter((x) => x.activo).map((x) => {
+      const c = contactos[x.usuario]; const a = porAsignado.find((p) => p.u === x.usuario); const rr = porReclutador.find((p) => p.u === x.usuario);
+      return { u: x.usuario, nombre: x.nombre, crudos: [c ? c.choferes.size : 0, c ? c.whatsapp + c.llamada + c.visita : 0, a && a.asignados ? a.contactados / a.asignados : 0, rr?.conduciendo || 0, rr?.esperando || 0, rr?.activados || 0] };
+    }).filter((x) => x.crudos.some((v) => v > 0));
+    const max = ejes.map((_, i) => Math.max(0, ...filas.map((x) => x.crudos[i])));
+    filas.forEach((x) => { x.valores = x.crudos.map((v, i) => (max[i] ? v / max[i] : 0)); });
+    if (filas.length >= 2) radar = { ejes, filas };
+  }
   // Indicadores DiDi sin duplicados (el archivo de Recompensas repite algunas filas)
   const vistos = new Set();
   const kpis = (S.data.general[w] || []).filter((k) => { const c = `${k.indicador}|${k.actual}`; if (vistos.has(c)) return false; vistos.add(c); return true; });
-  return { serie, op: op(w), opPrev: op(wPrev), segs: segs(w), segsPrev: segs(wPrev), contactos, porAsignado, activados, nuevos, porReclutador, kpis: kpis.length ? kpis : null, eventos: evs.length };
+  return { rec, recNombre: rec ? usuarioNombre(rec) : '', radar, caidas, serie, op: op(w), opPrev: op(wPrev), segs: segs(w), segsPrev: segs(wPrev), contactos, porAsignado, activados, nuevos, porReclutador, kpis: kpis.length ? kpis : null, eventos: evs.length };
+}
+
+// Colores del radar (uno por persona)
+export const COLORES_RADAR = ['#ff5000', '#1d5fd1', '#138a4d', '#8e44ad', '#c0392b', '#16a085'];
+/** Radar en SVG: ejes con etiquetas, anillos 25/50/75/100% y un polígono por persona. */
+function radarSvg(radar) {
+  const W = 560, H = 320, cx = W / 2, cy = 160, R0 = 108; const n = radar.ejes.length;
+  const pto = (i, v) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / n; return [cx + Math.cos(a) * R0 * v, cy + Math.sin(a) * R0 * v]; };
+  const anillos = [0.25, 0.5, 0.75, 1].map((k) => `<polygon points="${radar.ejes.map((_, i) => pto(i, k).join(',')).join(' ')}" fill="none" stroke="var(--border)" stroke-width="1"/>`).join('');
+  const ejes = radar.ejes.map((e, i) => {
+    const [x, y] = pto(i, 1); const [lx, ly] = pto(i, 1.2);
+    const anchor = Math.abs(lx - cx) < 8 ? 'middle' : lx > cx ? 'start' : 'end';
+    return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="var(--border)"/><text x="${lx}" y="${ly + 4}" text-anchor="${anchor}" font-size="14">${esc(e)}</text>`;
+  }).join('');
+  const polys = radar.filas.map((f, k) => {
+    const c = COLORES_RADAR[k % COLORES_RADAR.length];
+    return `<polygon points="${f.valores.map((v, i) => pto(i, Math.max(0.02, v)).join(',')).join(' ')}" fill="${c}" fill-opacity="0.16" stroke="${c}" stroke-width="2"><title>${esc(f.nombre)}</title></polygon>`;
+  }).join('');
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Radar de desempeño del equipo">${anillos}${ejes}${polys}</svg>
+    <div class="legend" style="justify-content:center">${radar.filas.map((f, k) => `<span><i style="background:${COLORES_RADAR[k % COLORES_RADAR.length]}"></i>${esc(f.nombre)}</span>`).join('')}</div>`;
 }
 
 const delta = (a, b, money = false) => {
@@ -127,7 +174,7 @@ function pintar(R, w, wPrev) {
   const totalChoferes = new Set(Object.values(R.contactos).flatMap((x) => [...x.choferes])).size;
   const kTotal = R.kpis?.find((k) => /total/i.test(k.indicador));
   return `
-  <h2 style="margin:4px 0 10px">Asignaciones · tus ${fmtNum(o.n || 0)} conductores asignados</h2>
+  <h2 style="margin:4px 0 10px">Asignaciones · ${R.rec ? `asignados a ${esc(R.recNombre)}: ` : 'tus '}${fmtNum(o.n || 0)} conductores</h2>
   <div class="kpis">
     ${tile('Viajes totales', fmtNum(o.viajes), wPrev ? `vs ${semanaLabel(wPrev)}` : '', delta(o.viajes, p?.viajes))}
     ${tile('Con al menos 1 viaje', `${fmtNum(o.activos)} <span class="small muted">de ${fmtNum(o.n)}</span>`, fmtPct(o.n ? o.activos / o.n : 0), delta(o.activos, p?.activos))}
@@ -138,9 +185,26 @@ function pintar(R, w, wPrev) {
   </div>
 
   <div class="cols-2b" style="margin-bottom:14px">
+    ${R.radar ? `<div class="card">
+      <div class="card-h"><h2 style="flex:1">Desempeño del equipo</h2><span class="small muted">100% = el mejor del equipo en cada eje</span></div>
+      ${radarSvg(R.radar)}
+      <div class="table-wrap" style="border:0;margin-top:8px"><table class="t resp small"><thead><tr><th>Persona</th>${R.radar.ejes.map((e) => `<th class="num">${esc(e)}</th>`).join('')}</tr></thead><tbody>
+        ${R.radar.filas.map((f) => `<tr style="cursor:default"><td><b>${esc(f.nombre)}</b></td>${f.crudos.map((v, i) => `<td class="num">${i === 2 ? fmtPct(v) : fmtNum(v)}</td>`).join('')}</tr>`).join('')}
+      </tbody></table></div>
+    </div>` : ''}
+    <div class="card">
+      <div class="card-h"><h2 style="flex:1">Mayor caída de viajes</h2><span class="small muted">vs su semana anterior · para contactar primero</span></div>
+      ${R.caidas.length ? `<div class="table-wrap" style="border:0"><table class="t resp"><thead><tr><th>Conductor</th><th class="num">Antes</th><th class="num">Ahora</th><th class="num">Caída</th><th>Seg.</th><th>Asignado a</th></tr></thead><tbody>
+        ${R.caidas.map((c) => `<tr data-ir="#/resumen?chofer=${encodeURIComponent(c.id)}"><td><b>${esc(titulo(c.nombre || ''))}</b></td><td class="num">${fmtNum(c.antes)}</td><td class="num">${fmtNum(c.ahora)}</td>
+          <td class="num"><span class="trend down">-${fmtNum(c.caida)}</span></td><td>${c.seg ? `<span class="seg ${c.seg}">${c.seg}</span>` : '—'}</td><td class="small">${esc(c.asignado ? usuarioNombre(c.asignado) : 'Sin asignar')}</td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="muted small">Nadie bajó sus viajes contra la semana anterior con datos.</div>'}
+    </div>
+  </div>
+
+  <div class="cols-2b" style="margin-bottom:14px">
     <div class="card">
       <div class="card-h"><h2 style="flex:1">Seguimiento del equipo</h2><span class="small muted">${fmtNum(totalCont)} contactos · ${fmtNum(totalChoferes)} choferes distintos</span></div>
-      ${Object.keys(R.contactos).length ? `<div class="table-wrap" style="border:0"><table class="t"><thead><tr><th>Persona</th><th class="num">WhatsApp</th><th class="num">Llamadas</th><th class="num">Visitas</th><th class="num">Choferes</th><th class="num">Resp. SÍ / NO</th></tr></thead><tbody>
+      ${Object.keys(R.contactos).length ? `<div class="table-wrap" style="border:0"><table class="t resp"><thead><tr><th>Persona</th><th class="num">WhatsApp</th><th class="num">Llamadas</th><th class="num">Visitas</th><th class="num">Choferes</th><th class="num">Resp. SÍ / NO</th></tr></thead><tbody>
         ${Object.entries(R.contactos).sort((a, b) => b[1].choferes.size - a[1].choferes.size).map(([u, x]) => `<tr style="cursor:default"><td><div class="row" style="flex-wrap:nowrap">${avatar(x.nombre, u)}<b class="nowrap">${esc(x.nombre)}</b></div></td>
           <td class="num">${x.whatsapp}</td><td class="num">${x.llamada}</td><td class="num">${x.visita}</td><td class="num"><b>${x.choferes.size}</b></td><td class="num">${x.si} / ${x.no}</td></tr>`).join('')}
       </tbody></table></div>` : '<div class="muted small">No hay contactos registrados en el portal esta semana.</div>'}
@@ -164,9 +228,9 @@ function pintar(R, w, wPrev) {
   <div class="cols-2b">
     <div class="card">
       <div class="card-h"><h2 style="flex:1">Por reclutador</h2><span class="small muted">al día de hoy</span></div>
-      ${R.porReclutador.length ? `<table class="t"><thead><tr><th>Reclutador</th><th class="num">Esperando</th><th class="num">Conduciendo</th><th class="num">Activados ${semanaLabel(w)}</th></tr></thead><tbody>
+      ${R.porReclutador.length ? `<div class="table-wrap" style="border:0"><table class="t resp"><thead><tr><th>Reclutador</th><th class="num">Esperando</th><th class="num">Conduciendo</th><th class="num">Activados ${semanaLabel(w)}</th></tr></thead><tbody>
         ${R.porReclutador.map((r) => `<tr style="cursor:default"><td><b>${esc(r.nombre)}</b></td><td class="num">${r.esperando}</td><td class="num">${r.conduciendo}</td><td class="num"><b>${r.activados}</b></td></tr>`).join('')}
-      </tbody></table>` : '<div class="muted small">Sin reclutas registrados.</div>'}
+      </tbody></table></div>` : '<div class="muted small">Sin reclutas registrados.</div>'}
     </div>
     <div class="card">
       <div class="card-h"><h2 style="flex:1">Activados en ${semanaLabel(w)} (para pago)</h2><span class="badge b-ok">${R.activados.length}</span></div>

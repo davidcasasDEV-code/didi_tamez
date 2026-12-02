@@ -278,3 +278,28 @@ table.t input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--br
   .mobile-nav a { flex: 1 1 0; min-width: 0; padding: 4px 1px; font-size: 9.5px; }
   .mobile-nav a span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+
+/* ---------- móvil: nada puede ensanchar la página (evita el zoom inicial y el movimiento lateral) */
+html, body { max-width: 100%; overflow-x: hidden; }
+@supports (overflow-x: clip) { html, body { overflow-x: clip; } }
+.main, .card, .kpi, .cols-2 > *, .cols-2b > *, .grid > *, .filters > * { min-width: 0; }
+.table-wrap { max-width: 100%; -webkit-overflow-scrolling: touch; }
+img, svg, video { max-width: 100%; }
+@media (max-width: 820px) {
+  /* iPhone hace zoom al enfocar campos con letra < 16 px */
+  .input, select.input, textarea.input, input, select, textarea { font-size: 16px; }
+  .topbar { gap: 8px; }
+  .topbar > .tabs { max-width: 100%; }
+  .topbar .btn { flex: 1 1 auto; justify-content: center; }
+  /* Tablas de resumen: en celular cada fila se vuelve una tarjeta "etiqueta: valor" */
+  table.t.resp thead { display: none; }
+  table.t.resp, table.t.resp tbody, table.t.resp tr, table.t.resp td { display: block; width: 100%; }
+  table.t.resp tr { border-bottom: 1px solid var(--border); padding: 6px 0; }
+  table.t.resp tr:last-child { border-bottom: 0; }
+  table.t.resp td { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 0; padding: 3px 4px; text-align: right; }
+  table.t.resp td::before { content: attr(data-label); color: var(--muted); font-size: 12px; font-weight: 600; text-align: left; flex: 0 1 auto; }
+  table.t.resp td:first-child { font-weight: 700; justify-content: flex-start; text-align: left; }
+  table.t.resp td:first-child::before { content: none; }
+  table.t.resp td > .bar { flex: 1; max-width: 55%; }
+  table.t:not(.resp) th, table.t:not(.resp) td { padding: 7px 8px; }
+}
