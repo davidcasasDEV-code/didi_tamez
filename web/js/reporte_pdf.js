@@ -57,7 +57,7 @@ function hallazgos(R, w, wPrev) {
   } else out.push('No se registraron contactos en el portal durante la semana.');
   if (R.activados.length) {
     const por = {}; R.activados.forEach((a) => { const k2 = a.rec ? usuarioNombre(a.rec) : 'Sin reclutador'; por[k2] = (por[k2] || 0) + 1; });
-    out.push(`${R.activados.length} reclutas hicieron su primer viaje (activados para pago): ${Object.entries(por).map(([k2, v]) => `${limpio(k2)} ${v}`).join(', ')}.`);
+    out.push(`${R.activados.length === 1 ? '1 recluta hizo' : `${R.activados.length} reclutas hicieron`} su primer viaje (activados para pago): ${Object.entries(por).map(([k2, v]) => `${limpio(k2)} ${v}`).join(', ')}.`);
   } else out.push('Ningún recluta hizo su primer viaje en la semana.');
   return out;
 }
@@ -217,6 +217,15 @@ export async function reportePdf(R, w, wPrev, ini, fin) {
     tabla(['Conductor', 'Viajes antes', 'Viajes ahora', 'Caída', 'Segmento', 'Asignado a'],
       R.caidas.map((c) => [limpio(titulo(c.nombre || '')), n0(c.antes), n0(c.ahora), `-${n0(c.caida)}`, c.seg || '-', limpio(c.asignado ? usuarioNombre(c.asignado) : 'Sin asignar')]),
       { columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right', textColor: C.mal }, 4: { halign: 'center' } } });
+  }
+  if (R.aumentos?.length) {
+    salto(30); titulo2('Mayor aumento de viajes (a quién le va mejor)');
+    tabla(['Conductor', 'Viajes antes', 'Viajes ahora', 'Aumento', '¿Lo contactamos?', 'Asignado a'],
+      R.aumentos.map((c) => [limpio(titulo(c.nombre || '')), n0(c.antes), n0(c.ahora), `+${n0(c.aumento)}`, c.contactado ? 'Sí' : 'No', limpio(c.asignado ? usuarioNombre(c.asignado) : 'Sin asignar')]),
+      { columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right', textColor: C.ok }, 4: { halign: 'center' } } });
+    const cont = R.aumentos.filter((c) => c.contactado).length;
+    setC(C.gris); doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+    doc.text(`${cont} de ${R.aumentos.length} habían recibido seguimiento del equipo (WhatsApp, llamada o visita).`, M, y - 4); y += 2;
   }
 
   const cont = Object.entries(R.contactos);

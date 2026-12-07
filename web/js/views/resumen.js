@@ -119,6 +119,15 @@ function calcular(w, wPrev, evsTodos, rec = '') {
     if (!m || !p || !(+p.viajes > 0)) return null;
     return { id: d.ch.id, nombre: d.ch.nombre, antes: +p.viajes, ahora: +m.viajes || 0, caida: (+p.viajes) - (+m.viajes || 0), asignado: d.ch.asignado_a, seg: segmentoSemana(m, p, u) };
   }).filter((x) => x && x.caida > 0).sort((a, b) => b.caida - a.caida).slice(0, 10);
+  // ---- Mayores aumentos de viajes: lo contrario, para ver a quién le está yendo mejor (y si el equipo le dio seguimiento)
+  const finSemana = rangoSemana(w).fin;
+  const contactadosIds = new Set(evsTodos.filter((e) => ['whatsapp', 'llamada', 'visita'].includes(e.tipo) && new Date(e.fecha) < finSemana).map((e) => e.id));
+  const aumentos = asign.map((d) => {
+    const m = S.data.metricas[d.ch.id]?.[w]; const p = prevDe(d.ch.id, w);
+    if (!m || !p) return null;
+    const antes = +p.viajes || 0; const ahora = +m.viajes || 0;
+    return { id: d.ch.id, nombre: d.ch.nombre, antes, ahora, aumento: ahora - antes, asignado: d.ch.asignado_a, contactado: contactadosIds.has(d.ch.id) };
+  }).filter((x) => x && x.aumento > 0).sort((a, b) => b.aumento - a.aumento).slice(0, 10);
   // Tendencia de las semanas en la base (para la gráfica del reporte)
   const serie = [...S.data.semanas].reverse().map((sem) => ({ w: sem, ...op(sem), segs: segs(sem) })).filter((x) => x.n);
   // Solo quien sí registró contactos
@@ -138,7 +147,7 @@ function calcular(w, wPrev, evsTodos, rec = '') {
   // Indicadores DiDi sin duplicados (el archivo de Recompensas repite algunas filas)
   const vistos = new Set();
   const kpis = (S.data.general[w] || []).filter((k) => { const c = `${k.indicador}|${k.actual}`; if (vistos.has(c)) return false; vistos.add(c); return true; });
-  return { rec, recNombre: rec ? usuarioNombre(rec) : '', radar, caidas, serie, op: op(w), opPrev: op(wPrev), segs: segs(w), segsPrev: segs(wPrev), contactos, porAsignado, activados, nuevos, porReclutador, kpis: kpis.length ? kpis : null, eventos: evs.length };
+  return { rec, recNombre: rec ? usuarioNombre(rec) : '', radar, caidas, aumentos, serie, op: op(w), opPrev: op(wPrev), segs: segs(w), segsPrev: segs(wPrev), contactos, porAsignado, activados, nuevos, porReclutador, kpis: kpis.length ? kpis : null, eventos: evs.length };
 }
 
 // Colores del radar (uno por persona)
@@ -198,6 +207,14 @@ function pintar(R, w, wPrev) {
         ${R.caidas.map((c) => `<tr data-ir="#/resumen?chofer=${encodeURIComponent(c.id)}"><td><b>${esc(titulo(c.nombre || ''))}</b></td><td class="num">${fmtNum(c.antes)}</td><td class="num">${fmtNum(c.ahora)}</td>
           <td class="num"><span class="trend down">-${fmtNum(c.caida)}</span></td><td>${c.seg ? `<span class="seg ${c.seg}">${c.seg}</span>` : '—'}</td><td class="small">${esc(c.asignado ? usuarioNombre(c.asignado) : 'Sin asignar')}</td></tr>`).join('')}
       </tbody></table></div>` : '<div class="muted small">Nadie bajó sus viajes contra la semana anterior con datos.</div>'}
+    </div>
+    <div class="card">
+      <div class="card-h"><h2 style="flex:1">Mayor aumento de viajes</h2><span class="small muted">vs su semana anterior · a quién le va mejor</span></div>
+      ${R.aumentos.length ? `<div class="table-wrap" style="border:0"><table class="t resp"><thead><tr><th>Conductor</th><th class="num">Antes</th><th class="num">Ahora</th><th class="num">Aumento</th><th>¿Lo contactamos?</th><th>Asignado a</th></tr></thead><tbody>
+        ${R.aumentos.map((c) => `<tr data-ir="#/resumen?chofer=${encodeURIComponent(c.id)}"><td><b>${esc(titulo(c.nombre || ''))}</b></td><td class="num">${fmtNum(c.antes)}</td><td class="num">${fmtNum(c.ahora)}</td>
+          <td class="num"><span class="trend up">+${fmtNum(c.aumento)}</span></td><td>${c.contactado ? '<span class="badge b-ok">Sí</span>' : '<span class="badge">No</span>'}</td><td class="small">${esc(c.asignado ? usuarioNombre(c.asignado) : 'Sin asignar')}</td></tr>`).join('')}
+      </tbody></table></div>
+      <div class="small muted" style="margin-top:6px">${R.aumentos.filter((c) => c.contactado).length} de ${R.aumentos.length} habían recibido seguimiento del equipo.</div>` : '<div class="muted small">Nadie subió sus viajes contra la semana anterior con datos.</div>'}
     </div>
   </div>
 
