@@ -71,7 +71,7 @@ mkdir -p "$HERE/.build"; TMPZIP="$HERE/.build/api.zip"; command -v cygpath >/dev
 (cd "$HERE/../backend" && node -e "
 const fs=require('fs'),zlib=require('zlib');
 // zip mínimo sin dependencias (método store)
-const files=['index.mjs','defaults.mjs','whatsapp.mjs'];const parts=[],central=[];let off=0;
+const files=['index.mjs','defaults.mjs','whatsapp.mjs','push.mjs'];const parts=[],central=[];let off=0;
 const crcT=new Int32Array(256).map((_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;return c;});
 const crc=b=>{let c=-1;for(const x of b)c=crcT[(c^x)&255]^(c>>>8);return (c^-1)>>>0;};
 for(const f of files){const d=fs.readFileSync(f),n=Buffer.from(f),c=crc(d),z=zlib.deflateRawSync(d);

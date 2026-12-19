@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.1.0",
+    "fecha": "2026-12-19",
+    "titulo": "Avisos en tu celular",
+    "cambios": [
+      "Activa los avisos y te llegará una notificación al celular cada vez que haya una versión nueva, aunque la app esté cerrada.",
+      "En iPhone los avisos llegan a la app instalada; en Android y computadora, también desde el navegador.",
+      "Botón «Activar avisos» en Contacto y en el menú; al activarlos llega un aviso de prueba."
+    ]
+  },
+  {
     "version": "2.0.0",
     "fecha": "2026-12-19",
     "titulo": "App en tu celular y pestaña Contacto",

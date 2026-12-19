@@ -7,6 +7,7 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { crearWhatsApp } from './whatsapp.mjs';
+import { crearPush } from './push.mjs';
 import crypto from 'node:crypto';
 import { DEFAULT_PLANTILLAS, DEFAULT_UMBRALES } from './defaults.mjs';
 
@@ -738,6 +739,8 @@ const whatsapp = () => (wa ||= crearWhatsApp({
   db, T, cmd: { GetCommand, PutCommand, UpdateCommand }, HttpError, nowIso, getConfig, putConfig, bumpVersion,
   registrarEvento, scanAll, queryAll, soloAdmin: (u) => soloAdmin(u), choferVisible, soloDigitos,
 }));
+let pu;
+const push = () => (pu ||= crearPush({ db, T, cmd: { PutCommand, DeleteCommand }, HttpError, nowIso, scanAll, portalUrl: PORTAL_URL }));
 
 async function route(event) {
   const method = event.requestContext?.http?.method || 'GET';
@@ -776,6 +779,10 @@ async function route(event) {
   const user = await auth(event);
   if (path.startsWith('/whatsapp/')) {
     const r = await whatsapp().ruta(event, method, path, q, user, raw, PORTAL_URL);
+    if (r !== undefined) return r;
+  }
+  if (path.startsWith('/push/')) {
+    const r = await push().ruta(method, path, body, user);
     if (r !== undefined) return r;
   }
   if (method === 'GET' && path === '/version') return { version: (await getConfig('version')) || 0 };
@@ -836,6 +843,12 @@ async function route(event) {
 }
 
 export const handler = async (event) => {
+  // Invocación directa desde deploy.sh (no por la Function URL, que siempre trae requestContext): aviso de versión nueva
+  if (event?.tarea === 'push_estado' && !event.requestContext) return { clave: await push().clave(), suscripciones: await push().total() };
+  if (event?.tarea === 'push_version' && !event.requestContext) {
+    const v = String(event.version || ''); const t = String(event.titulo || '');
+    return push().enviarATodos({ titulo: `Nueva versión v${v} del portal`, cuerpo: t ? `${t}. Toca para ver lo que se agregó.` : 'Toca para ver lo que se agregó.', url: './', tag: 'version-' + v });
+  }
   const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
   try {
     const data = await route(event);

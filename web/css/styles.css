@@ -328,6 +328,9 @@ img, svg, video { max-width: 100%; }
 .socio-tel .svg-i { color: var(--brand); }
 .ver-card { flex-wrap: wrap; gap: 10px; }
 .ver-txt { flex: 1 1 200px; min-width: 0; }
+.side-avisos:empty { display: none; }
+.side-avisos .btn { width: 100%; }
+.side .foot > #binstalar { width: 100%; }
 ol.pasos { margin: 14px 0 0; padding-left: 22px; display: grid; gap: 10px; line-height: 1.45; }
 ol.pasos .svg-i { width: 16px; height: 16px; vertical-align: -3px; }
 .nov-lista { display: grid; gap: 12px; margin-top: 12px; max-height: 60vh; overflow-y: auto; }

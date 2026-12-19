@@ -1,6 +1,7 @@
 // Contacto: quiénes somos (ITIA) y datos de los socios. También se abre desde la pantalla de entrada.
 import { esc, icon, avatar, modal } from '../util.js';
 import { botonInstalar, conectarInstalar, verNovedades, versionActual } from '../pwa.js';
+import { getToken } from '../api.js';
 
 const SOCIOS = [
   { nombre: 'David Alejandro Casas López', tel: '8118002801' },
@@ -42,12 +43,14 @@ export function contactoHtml() {
     <div class="ver-txt"><b>Portal Choferes Tamez</b><div class="small muted">Versión ${esc(versionActual() ? 'v' + versionActual() : '')} · un servicio de ITIA</div></div>
     <button class="btn sm" id="bnov" type="button">${icon('spark')} Novedades</button>
     ${botonInstalar('btn sm primary', 'binstalar3')}
+    ${getToken() ? '<span data-avisos="btn sm"></span>' : ''}
   </div>`;
 }
 
 function conectar(root) {
   root.querySelector('#bnov')?.addEventListener('click', verNovedades);
   conectarInstalar(root);
+  document.dispatchEvent(new Event('avisos-cambio'));
 }
 
 export function renderContacto(el) {

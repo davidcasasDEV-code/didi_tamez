@@ -3,6 +3,7 @@
 // - iPhone / iPad: Safari no tiene ese diálogo; se muestran los pasos de «Agregar a inicio».
 // - El service worker (sw.js) siempre pide la versión más reciente a la red, así que la app abre actualizada.
 import { esc, icon, modal, toast, fmtFecha } from './util.js';
+import { api } from './api.js';
 
 let avisoInstalar = null; // evento beforeinstallprompt guardado para usarlo cuando la persona toque el botón
 
@@ -72,6 +73,78 @@ document.addEventListener('pwa-cambio', () => conectarInstalar());
 export function registrarSW() {
   if (!('serviceWorker' in navigator) || !/^https:|^http:\/\/(localhost|127\.0\.0\.1)/.test(location.href)) return;
   navigator.serviceWorker.register('sw.js').catch(() => { /* sin SW el portal funciona igual */ });
+}
+
+// ---------------------------------------------------------------- avisos (notificaciones push)
+// En iPhone solo funcionan con la app instalada (iOS 16.4+); en Android y computadora, desde el navegador.
+const soportaPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+/** 'activos' | 'inactivos' | 'bloqueados' | 'instalar' (iPhone sin instalar) | 'no' (navegador sin soporte) */
+export async function estadoAvisos() {
+  if (esIOS() && !enApp()) return 'instalar';
+  if (!soportaPush()) return 'no';
+  if (Notification.permission === 'denied') return 'bloqueados';
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager.getSubscription();
+    return sub && Notification.permission === 'granted' ? 'activos' : 'inactivos';
+  } catch { return 'inactivos'; }
+}
+
+const b64uABytes = (s) => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+
+export async function activarAvisos() {
+  const est = await estadoAvisos();
+  if (est === 'instalar') {
+    modal(`<h2>${icon('bell')} Avisos en iPhone</h2><p>En iPhone los avisos solo llegan a la app instalada. Primero instálala y ábrela desde el ícono de tu pantalla de inicio; luego activa los avisos desde ahí.</p>
+      <div class="actions"><button class="btn" data-close>Cerrar</button><button class="btn primary" id="ai">${icon('phoneapp')} Cómo instalarla</button></div>`).el.querySelector('#ai').onclick = (e) => { e.target.closest('.modal').querySelector('[data-close]').click(); instalarApp(); };
+    return;
+  }
+  if (est === 'no') { toast('Este navegador no permite avisos. Usa Chrome, Edge o la app instalada.', { tipo: 'err', ms: 6000 }); return; }
+  if (est === 'bloqueados') { toast('Los avisos están bloqueados para este sitio. Actívalos en los permisos del navegador o del celular.', { tipo: 'err', ms: 7000 }); return; }
+  const permiso = await Notification.requestPermission();
+  if (permiso !== 'granted') { toast('No se activaron los avisos.', { tipo: 'err' }); return; }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const { clave } = await api('/push/clave');
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uABytes(clave) });
+    const dispositivo = `${esIOS() ? 'iPhone/iPad' : esAndroid() ? 'Android' : 'Computadora'}${enApp() ? ' (app)' : ''}`;
+    await api('/push/suscribir', { method: 'POST', body: { suscripcion: sub.toJSON(), dispositivo } });
+    try { localStorage.setItem('avisos_preguntado', '1'); } catch {}
+    toast('Avisos activados. Te mandamos uno de prueba.');
+    api('/push/prueba', { method: 'POST' }).catch(() => {});
+  } catch (e) { toast('No se pudieron activar los avisos: ' + e.message, { tipo: 'err', ms: 6000 }); }
+  document.dispatchEvent(new Event('avisos-cambio'));
+}
+
+export async function desactivarAvisos() {
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager.getSubscription();
+    if (sub) { await api('/push/baja', { method: 'POST', body: { endpoint: sub.endpoint } }).catch(() => {}); await sub.unsubscribe(); }
+    toast('Avisos desactivados en este dispositivo.');
+  } catch (e) { toast(e.message, { tipo: 'err' }); }
+  document.dispatchEvent(new Event('avisos-cambio'));
+}
+
+/** Pinta el botón de avisos en `el` según el estado del dispositivo. */
+export async function pintarBotonAvisos(el, clase = 'btn sm') {
+  if (!el) return;
+  const est = await estadoAvisos();
+  if (est === 'no') { el.innerHTML = ''; return; }
+  const activos = est === 'activos';
+  el.innerHTML = `<button class="${clase}" type="button">${icon(activos ? 'bellOff' : 'bell')} ${activos ? 'Desactivar avisos' : 'Activar avisos'}</button>`;
+  el.firstChild.onclick = activos ? desactivarAvisos : activarAvisos;
+}
+document.addEventListener('avisos-cambio', () => document.querySelectorAll('[data-avisos]').forEach((x) => pintarBotonAvisos(x, x.dataset.avisos)));
+
+/** Una sola vez, al abrir la app instalada: invita a activar los avisos. */
+export async function invitarAvisos() {
+  let ya = null; try { ya = localStorage.getItem('avisos_preguntado'); } catch {}
+  if (ya || !enApp() || (await estadoAvisos()) !== 'inactivos') return;
+  try { localStorage.setItem('avisos_preguntado', '1'); } catch {}
+  toast('¿Quieres que te avisemos cuando haya una versión nueva?', { accion: 'Activar avisos', onAccion: activarAvisos, ms: 15000 });
 }
 
 // ---------------------------------------------------------------- novedades
