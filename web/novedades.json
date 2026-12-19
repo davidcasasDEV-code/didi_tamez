@@ -1,5 +1,14 @@
 [
   {
+    "version": "2.2.0",
+    "fecha": "2026-12-19",
+    "titulo": "Código QR para compartir el portal",
+    "cambios": [
+      "En Contacto hay un código QR: escanéalo con la cámara del celular para abrir el portal e instalar la app.",
+      "Botones para descargar el QR y copiar la liga del portal."
+    ]
+  },
+  {
     "version": "2.1.0",
     "fecha": "2026-12-19",
     "titulo": "Avisos en tu celular",

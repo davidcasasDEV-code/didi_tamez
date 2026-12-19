@@ -1,5 +1,5 @@
 // Contacto: quiénes somos (ITIA) y datos de los socios. También se abre desde la pantalla de entrada.
-import { esc, icon, avatar, modal } from '../util.js';
+import { esc, icon, avatar, modal, copiar, toast } from '../util.js';
 import { botonInstalar, conectarInstalar, verNovedades, versionActual } from '../pwa.js';
 import { getToken } from '../api.js';
 
@@ -7,6 +7,8 @@ const SOCIOS = [
   { nombre: 'David Alejandro Casas López', tel: '8118002801' },
   { nombre: 'Jorge Tamez Leal', tel: '8121521293' },
 ];
+// El QR (assets/qr-portal.png) apunta a esta dirección; si cambia el dominio, se regenera la imagen.
+const URL_PORTAL = 'https://d30n1fqc5gkqe7.cloudfront.net/';
 const fmtTel = (t) => `${t.slice(0, 2)} ${t.slice(2, 6)} ${t.slice(6)}`;
 
 const QUE_HACEMOS = [
@@ -39,6 +41,19 @@ export function contactoHtml() {
       </div>
     </div>`).join('')}
   </div>
+  <div class="card qr-card">
+    <img class="qr-img" src="assets/qr-portal.png" alt="Código QR del portal" width="180" height="180">
+    <div class="qr-txt">
+      <h2>Comparte el portal</h2>
+      <p class="muted">Escanéalo con la cámara del celular: abre el portal y desde ahí se instala la app.
+        En Android, toca «Instalar app»; en iPhone, ábrelo en Safari y agrégalo a inicio.</p>
+      <div class="qr-url">${esc(URL_PORTAL)}</div>
+      <div class="row" style="flex-wrap:wrap">
+        <a class="btn sm" href="assets/qr-portal.png" download="QR - Portal Choferes Tamez.png">${icon('down')} Descargar QR</a>
+        <button class="btn sm" id="bcopiar" type="button">${icon('copy')} Copiar liga</button>
+      </div>
+    </div>
+  </div>
   <div class="card row ver-card">
     <div class="ver-txt"><b>Portal Choferes Tamez</b><div class="small muted">Versión ${esc(versionActual() ? 'v' + versionActual() : '')} · un servicio de ITIA</div></div>
     <button class="btn sm" id="bnov" type="button">${icon('spark')} Novedades</button>
@@ -48,6 +63,7 @@ export function contactoHtml() {
 }
 
 function conectar(root) {
+  root.querySelector('#bcopiar')?.addEventListener('click', async () => { if (await copiar(URL_PORTAL)) toast('Liga copiada'); });
   root.querySelector('#bnov')?.addEventListener('click', verNovedades);
   conectarInstalar(root);
   document.dispatchEvent(new Event('avisos-cambio'));
