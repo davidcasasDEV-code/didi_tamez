@@ -12,6 +12,8 @@ import { renderActividad } from './views/actividad.js';
 import { renderImportar } from './views/importar.js';
 import { renderAdmin } from './views/admin.js';
 import { abrirChofer, refrescarDrawer } from './views/chofer.js';
+import { renderContacto, abrirContacto } from './views/contacto.js';
+import { botonInstalar, conectarInstalar, registrarSW, avisarNovedades, cargarNovedades, verNovedades, versionActual } from './pwa.js';
 
 const POLL_MS = 20000;
 
@@ -35,6 +37,8 @@ const VISTAS = {
   actividad: { label: 'Actividad', icon: 'pulse', render: renderActividad },
   importar: { label: 'Importar', icon: 'upload', render: renderImportar }, // todo el equipo puede importar los Excel de DiDi
   admin: { label: 'Administración', corto: 'Admin', icon: 'gear', render: renderAdmin, admin: true },
+  // En celular no cabe en la barra de abajo: se abre desde el menú de usuario
+  contacto: { label: 'Contacto', icon: 'info', render: renderContacto, movil: false },
 };
 
 export function vistaActual() { return (location.hash.replace(/^#\/?/, '').split('?')[0] || 'dashboard'); }
@@ -63,7 +67,7 @@ async function revisarBuild() {
     if (v === buildActual) return;
     const ocupado = vistaActual() === 'importar' || document.querySelector('.modal') || /INPUT|TEXTAREA/.test(document.activeElement?.tagName || '');
     if (!ocupado) { location.reload(); return; }
-    if (!avisoBuild) { avisoBuild = true; toast('Hay una versión nueva del portal', { accion: 'Actualizar', onAccion: () => location.reload(), ms: 60000 }); }
+    if (!avisoBuild) { avisoBuild = true; toast('Hay una versión nueva del portal: actualiza para ver lo que se agregó', { accion: 'Actualizar', onAccion: () => location.reload(), ms: 60000 }); }
   } catch { /* sin conexión: se revisa en la siguiente vuelta */ }
 }
 
@@ -112,10 +116,14 @@ function renderLogin(msg = '') {
       <div class="err" id="lerr">${esc(msg)}</div>
       <button class="btn primary" style="justify-content:center;padding:11px">Entrar</button>
     </form>
-    <div class="row" style="margin-top:14px;justify-content:center">
+    <div class="row" style="margin-top:14px;justify-content:center;flex-wrap:wrap">
+      ${botonInstalar('btn ghost sm', 'binstalar')}
+      <button class="btn ghost sm" id="lcontacto" type="button">${icon('info')} Contacto</button>
       <button class="btn ghost sm" id="ltema">${icon(temaIcon())} Modo ${document.documentElement.dataset.theme === 'dark' ? 'día' : 'noche'}</button>
     </div>
+    <div class="powered">Una plataforma de <img class="itia-n" src="assets/itia-negro.png" alt="ITIA"><img class="itia-b" src="assets/itia-blanco.png" alt="ITIA"></div>
   </div></div>`;
+  $('#lcontacto').onclick = abrirContacto; conectarInstalar($('#root'));
   $('#ltema').onclick = () => { toggleTema(); renderLogin(); };
   $('#flogin').onsubmit = async (e) => {
     e.preventDefault();
@@ -131,7 +139,7 @@ function renderLogin(msg = '') {
 // ---------------------------------------------------------------- layout
 function navHtml(clase) {
   const v = vistaActual();
-  return Object.entries(VISTAS).filter(([, x]) => (!x.admin || esAdmin()) && !x.oculto).map(([k, x]) => {
+  return Object.entries(VISTAS).filter(([, x]) => (!x.admin || esAdmin()) && !x.oculto && !(clase === 'm' && x.movil === false)).map(([k, x]) => {
     let badge = '';
     if (k === 'mensajes') {
       const n = [...S.d.values()].filter((d) => d.ch.wa_no_leidos > 0).length;
@@ -159,6 +167,10 @@ function shell() {
           <button class="btn sm" id="bpass" title="Cambiar contraseña">${icon('key')}</button>
           <button class="btn sm" id="bsalir" title="Cerrar sesión">${icon('logout')} Salir</button>
         </div>
+        ${botonInstalar('btn sm', 'binstalar')}
+        <button class="powered side-powered" id="bver" type="button" title="Ver novedades">
+          <img class="itia-n" src="assets/itia-negro.png" alt="ITIA"><img class="itia-b" src="assets/itia-blanco.png" alt="ITIA">
+          <span id="vtag">${versionActual() ? 'v' + versionActual() : ''}</span></button>
       </div>
     </aside>
     <main class="main">
@@ -172,10 +184,18 @@ function shell() {
   </div>`;
   $('#btema').onclick = toggleTema; $('#btema2').onclick = toggleTema;
   $('#bsalir').onclick = salir; $('#bpass').onclick = cambiarPassword;
+  $('#bver').onclick = verNovedades; conectarInstalar($('.side'));
   $('#bmenu').onclick = () => {
     const m = modal(`<div class="me" style="margin-bottom:14px">${avatar(S.yo.nombre, S.yo.usuario)}<div><b>${esc(S.yo.nombre)}</b><div class="small muted">${esc(S.yo.usuario)} · ${S.yo.rol}</div></div></div>
-      <div class="grid"><button class="btn" id="mp">${icon('key')} Cambiar contraseña</button><button class="btn danger" id="ms">${icon('logout')} Cerrar sesión</button></div>
+      <div class="grid">${botonInstalar('btn primary', 'binstalar2')}
+        <button class="btn" id="mc">${icon('info')} Contacto</button>
+        <button class="btn" id="mn">${icon('spark')} Novedades · v${esc(versionActual())}</button>
+        <button class="btn" id="mp">${icon('key')} Cambiar contraseña</button><button class="btn danger" id="ms">${icon('logout')} Cerrar sesión</button></div>
+      <div class="powered">Una plataforma de <img class="itia-n" src="assets/itia-negro.png" alt="ITIA"><img class="itia-b" src="assets/itia-blanco.png" alt="ITIA"></div>
       <div class="actions"><button class="btn" data-close>Cerrar</button></div>`);
+    conectarInstalar(m.el);
+    m.el.querySelector('#mc').onclick = () => { m.close(); ir('contacto'); };
+    m.el.querySelector('#mn').onclick = () => { m.close(); verNovedades(); };
     m.el.querySelector('#mp').onclick = () => { m.close(); cambiarPassword(); };
     m.el.querySelector('#ms').onclick = () => { m.close(); salir(); };
   };
@@ -234,10 +254,12 @@ window.addEventListener('hashchange', () => {
 
 async function iniciar() {
   $('#root').innerHTML = '<div class="login-wrap"><div class="muted">Cargando…</div></div>';
-  try { await cargar(); ultimaVista = vistaActual(); poll(); }
+  try { await cargar(); ultimaVista = vistaActual(); poll(); avisarNovedades().then(() => { const t = $('#vtag'); if (t) t.textContent = 'v' + versionActual(); }); }
   catch (e) { if (getToken()) renderLogin(e.message); }
 }
 
+registrarSW();
+cargarNovedades();
 if (getToken()) iniciar(); else renderLogin();
 
 // Tablas "resp": en celular cada celda muestra el nombre de su columna (ver styles.css). Se etiquetan solas al pintarse.

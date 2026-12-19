@@ -1,0 +1,95 @@
+[
+  {
+    "version": "2.0.0",
+    "fecha": "2026-12-19",
+    "titulo": "App en tu celular y pestaña Contacto",
+    "cambios": [
+      "El portal se puede instalar como app en iPhone y Android con el botón «Instalar app».",
+      "Nueva pestaña Contacto: quiénes somos y cómo comunicarte con ITIA.",
+      "ITIA aparece como la empresa que da el servicio del portal.",
+      "Cada versión nueva muestra aquí lo que se agregó, y la app siempre abre actualizada."
+    ]
+  },
+  {
+    "version": "1.8.0",
+    "fecha": "2026-12-07",
+    "titulo": "A quién le va mejor",
+    "cambios": [
+      "Resumen semanal y PDF: tabla de los choferes con mayor aumento de viajes y si los contactamos."
+    ]
+  },
+  {
+    "version": "1.7.0",
+    "fecha": "2026-12-01",
+    "titulo": "Reporte ejecutivo en PDF",
+    "cambios": [
+      "Reporte ejecutivo semanal descargable en PDF desde Resumen semanal.",
+      "Radar del equipo, caídas de viajes y filtro por reclutador en el resumen.",
+      "En el celular ya no hay zoom ni desplazamiento lateral."
+    ]
+  },
+  {
+    "version": "1.6.0",
+    "fecha": "2026-12-01",
+    "titulo": "Resumen semanal global",
+    "cambios": [
+      "Nueva vista Resumen semanal con los resultados de todo el equipo.",
+      "El filtro de reclutador ya no cuenta reclutas repetidos."
+    ]
+  },
+  {
+    "version": "1.5.0",
+    "fecha": "2026-11-27",
+    "titulo": "Archivos Dashboard de DiDi",
+    "cambios": [
+      "Importación del Dashboard semanal (Conductores Activos y estatus de antecedentes).",
+      "El portal se actualiza solo cuando se publica una versión nueva."
+    ]
+  },
+  {
+    "version": "1.4.0",
+    "fecha": "2026-11-26",
+    "titulo": "Todo el equipo importa y edita",
+    "cambios": [
+      "Todo el equipo puede importar los Excel de DiDi.",
+      "Editar y eliminar registros de reclutamiento y asignaciones.",
+      "Mover un recluta a Conduciendo o regresarlo a Esperando.",
+      "Filtro por documento pendiente o aprobado y conteo por pestaña del Excel de cada reclutador."
+    ]
+  },
+  {
+    "version": "1.3.0",
+    "fecha": "2026-11-26",
+    "titulo": "Asignaciones y Reclutamiento separados",
+    "cambios": [
+      "Asignaciones muestra solo la lista semanal de DiDi.",
+      "Reclutamiento dividido en Esperando estatus, Conduciendo y Sin reclutador."
+    ]
+  },
+  {
+    "version": "1.2.0",
+    "fecha": "2026-11-25",
+    "titulo": "Bienvenida SÍ/NO",
+    "cambios": [
+      "Nuevo mensaje de bienvenida con respuesta SÍ o NO.",
+      "Cada reclutador ve solo sus choferes asignados."
+    ]
+  },
+  {
+    "version": "1.1.0",
+    "fecha": "2026-11-25",
+    "titulo": "Reclutamiento y Anexo D",
+    "cambios": [
+      "Registro de reclutas y de quién los reclutó.",
+      "Reparto de choferes por rango del Excel y liga al Anexo D."
+    ]
+  },
+  {
+    "version": "1.0.0",
+    "fecha": "2026-11-25",
+    "titulo": "Lanzamiento",
+    "cambios": [
+      "Portal de seguimiento de choferes con segmentos A, B y C, plantillas de WhatsApp y dashboard en vivo."
+    ]
+  }
+]
