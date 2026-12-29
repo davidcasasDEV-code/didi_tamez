@@ -1,6 +1,6 @@
 // DIDI_Choferes_Tamez_API — Lambda única (Node.js 22, sin dependencias externas).
 // Se expone por Function URL y CloudFront la publica bajo /api/*.
-import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { DynamoDBClient, DescribeContinuousBackupsCommand } from '@aws-sdk/client-dynamodb';
 import {
   DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand, DeleteCommand,
   ScanCommand, QueryCommand, BatchWriteCommand,
@@ -133,6 +133,13 @@ async function auth(event) {
   return r.Item;
 }
 const soloAdmin = (u) => { if (u.rol !== 'admin') throw new HttpError(403, 'Solo un administrador puede hacer esto'); };
+
+// Rol DEV (ITIA, dueño del sistema): solo lectura y sin datos del negocio. Ve si todo funciona y la actividad,
+// nunca choferes, métricas, mensajes, archivos ni cantidades. Todo lo que no esté en esta lista se rechaza.
+const ROLES = ['admin', 'reclutador', 'dev'];
+const rolValido = (r) => (ROLES.includes(r) ? r : 'reclutador');
+const RUTAS_DEV = new Set(['GET /version', 'GET /bootstrap', 'GET /actividad', 'GET /sistema', 'POST /password',
+  'GET /push/clave', 'POST /push/suscribir', 'POST /push/baja', 'POST /push/prueba']);
 
 // ---------------------------------------------------------------- semillas
 async function asegurarPlantillas() {
@@ -319,7 +326,7 @@ async function finalizarImport(user, body) {
 const fuentesDe = (c) => new Set(c.fuentes instanceof Set ? c.fuentes : c.fuentes || []);
 // Lista de 300 de DiDi (fuente 'asignados') = Asignaciones. Todo lo demás es la base de Reclutamiento, visible para el equipo.
 const esRecluta = (c) => !fuentesDe(c).has('asignados') || !!c.reclutado_por;
-const puedeVer = (user, c) => user.rol === 'admin' || c.asignado_a === user.usuario || esRecluta(c);
+const puedeVer = (user, c) => user.rol !== 'dev' && (user.rol === 'admin' || c.asignado_a === user.usuario || esRecluta(c));
 async function choferVisible(user, id) {
   const c = (await db.send(new GetCommand({ TableName: T.choferes, Key: { id } }))).Item;
   if (!c) throw new HttpError(404, 'Chofer no encontrado');
@@ -332,6 +339,65 @@ async function idsVisibles(user) {
 }
 
 // ---------------------------------------------------------------- handlers
+async function bootstrapDev(user) {
+  const [usuarios, version] = await Promise.all([scanAll(T.usuarios), getConfig('version')]);
+  return clean({
+    yo: publicUser(user), usuarios: usuarios.map((u) => ({ ...publicUser(u), telefono: '' })), version: version || 0,
+    choferes: [], semanas: [], metricas: {}, general: {}, plantillas: [], umbrales: DEFAULT_UMBRALES, importaciones: [], ajustes: {}, semanas_info: {},
+  });
+}
+/** Actividad para DEV: quién, qué tipo de acción y cuándo. Sin chofer, resultado, notas ni archivo. */
+async function actividadDev(limit = 100) {
+  const r = await db.send(new QueryCommand({
+    TableName: T.seguimiento, IndexName: 'Feed', KeyConditionExpression: 'gpk = :f', ExpressionAttributeValues: { ':f': 'F' },
+    ScanIndexForward: false, Limit: Math.min(Number(limit) || 100, 200),
+  }));
+  return (r.Items || []).map((e) => ({ fecha: e.fecha, usuario: e.usuario, usuario_nombre: e.usuario_nombre, tipo: e.tipo }));
+}
+/** Estado del sistema para DEV: comprobaciones reales, sin leer ni devolver datos del negocio. */
+async function sistema() {
+  const medir = async (nombre, fn) => {
+    const t = Date.now();
+    try { const detalle = await fn(); return { nombre, ok: true, ms: Date.now() - t, detalle: detalle || '' }; }
+    catch (e) { console.error('sistema', nombre, e.name); return { nombre, ok: false, ms: Date.now() - t, detalle: e.name || 'Error' }; }
+  };
+  const conRespaldo = ['usuarios', 'choferes', 'semanas', 'seguimiento', 'plantillas', 'config', 'mensajes'];
+  const [checks, usuarios, eventos, importaciones, errores] = await Promise.all([
+    Promise.all([
+      medir('Base de datos', async () => {
+        await Promise.all(Object.values(T).map((TableName) => db.send(new ScanCommand({ TableName, Limit: 1, Select: 'COUNT' }))));
+      }),
+      medir('Respaldo continuo', async () => {
+        const rs = await Promise.all(conRespaldo.map((k) => db.send(new DescribeContinuousBackupsCommand({ TableName: T[k] }))));
+        if (rs.some((r) => r.ContinuousBackupsDescription?.PointInTimeRecoveryDescription?.PointInTimeRecoveryStatus !== 'ENABLED')) {
+          throw Object.assign(new Error('respaldo'), { name: 'Hay tablas sin respaldo' });
+        }
+        return 'Recuperación a cualquier punto de los últimos 35 días';
+      }),
+      medir('Avisos al celular', async () => { await push().clave(); }),
+    ]),
+    scanAll(T.usuarios, { ProjectionExpression: 'usuario, nombre, rol, activo, ultimo_acceso' }),
+    actividadDev(200), getConfig('importaciones'), getConfig('errores'),
+  ]);
+  const ultima = {};
+  for (const e of eventos) ultima[e.usuario] ||= e.fecha;
+  return clean({
+    ts: nowIso(), servicios: checks,
+    ultima_importacion: importaciones?.[0]?.fecha || null,
+    errores: errores || [],
+    equipo: usuarios.map((u) => ({ usuario: u.usuario, nombre: u.nombre, rol: u.rol, activo: u.activo !== false, ultimo_acceso: u.ultimo_acceso || null, ultima_accion: ultima[u.usuario] || null })),
+  });
+}
+/** Bitácora de fallas del servidor (últimas 30) para DEV: ruta sin identificadores y tipo de error, nunca el contenido. */
+async function anotarError(event, e) {
+  try {
+    const ruta = (event.rawPath || '').replace(/^\/api/, '').replace(/^\/(choferes|usuarios|plantillas)\/(?!asignar$)[^/]+/, '/$1/…').slice(0, 80);
+    const lista = (await getConfig('errores')) || [];
+    lista.unshift({ fecha: nowIso(), ruta: `${event.requestContext?.http?.method || ''} ${ruta}`, error: String(e.name || 'Error').slice(0, 60) });
+    await putConfig('errores', lista.slice(0, 30));
+  } catch { /* si la base no responde, queda en CloudWatch */ }
+}
+
 async function bootstrap(user) {
   const [usuarios, choferes, semanasItems, plantillas, umbrales, version, importaciones, anexo, semanasInfo] = await Promise.all([
     scanAll(T.usuarios), scanAll(T.choferes), scanAll(T.semanas), scanAll(T.plantillas),
@@ -369,7 +435,7 @@ async function asignar(user, { ids, usuario }) {
   let destino = null;
   if (usuario) {
     const r = await db.send(new GetCommand({ TableName: T.usuarios, Key: { usuario } }));
-    if (!r.Item || r.Item.activo === false) throw new HttpError(400, 'Usuario destino no válido');
+    if (!r.Item || r.Item.activo === false || r.Item.rol === 'dev') throw new HttpError(400, 'Usuario destino no válido');
     destino = r.Item;
   }
   const esAdmin = user.rol === 'admin';
@@ -689,7 +755,7 @@ async function crearUsuario(user, b) {
   if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) throw new HttpError(400, 'Usuario inválido (3-30 caracteres: letras, números, . _ -)');
   if (!b.nombre || String(b.password || '').length < 8) throw new HttpError(400, 'Nombre y contraseña (mín. 8 caracteres) son obligatorios');
   const item = {
-    usuario, nombre: String(b.nombre).trim(), rol: b.rol === 'admin' ? 'admin' : 'reclutador',
+    usuario, nombre: String(b.nombre).trim(), rol: rolValido(b.rol),
     telefono: String(b.telefono || ''), activo: true, password: hashPassword(b.password), creado_en: nowIso(),
   };
   await db.send(new PutCommand({ TableName: T.usuarios, Item: item, ConditionExpression: 'attribute_not_exists(usuario)' }))
@@ -701,7 +767,10 @@ async function editarUsuario(user, usuario, b) {
   soloAdmin(user);
   const sets = []; const vals = {};
   if (b.nombre) { sets.push('nombre = :n'); vals[':n'] = String(b.nombre).trim(); }
-  if (b.rol) { sets.push('rol = :r'); vals[':r'] = b.rol === 'admin' ? 'admin' : 'reclutador'; }
+  if (b.rol) {
+    if (usuario === user.usuario && b.rol !== 'admin') throw new HttpError(400, 'No puedes quitarte a ti mismo el rol de administrador');
+    sets.push('rol = :r'); vals[':r'] = rolValido(b.rol);
+  }
   if (b.telefono !== undefined) { sets.push('telefono = :t'); vals[':t'] = String(b.telefono); }
   if (b.activo !== undefined) {
     if (usuario === user.usuario && !b.activo) throw new HttpError(400, 'No puedes desactivarte a ti mismo');
@@ -777,6 +846,12 @@ async function route(event) {
   const raw = event.body ? (event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString() : event.body) : '';
   if (path === '/whatsapp/webhook') return whatsapp().ruta(event, method, path, q, null, raw, PORTAL_URL);
   const user = await auth(event);
+  if (user.rol === 'dev') {
+    if (!RUTAS_DEV.has(`${method} ${path}`)) throw new HttpError(403, 'El rol DEV es de solo lectura y no tiene acceso a los datos');
+    if (path === '/bootstrap') return bootstrapDev(user);
+    if (path === '/actividad') return actividadDev(q.limit);
+    if (path === '/sistema') return sistema();
+  }
   if (path.startsWith('/whatsapp/')) {
     const r = await whatsapp().ruta(event, method, path, q, user, raw, PORTAL_URL);
     if (r !== undefined) return r;
@@ -856,7 +931,7 @@ export const handler = async (event) => {
     return { statusCode: 200, headers, body: JSON.stringify(data) };
   } catch (e) {
     const status = e.status || 500;
-    if (status === 500) console.error(e);
+    if (status === 500) { console.error(e); await anotarError(event, e); }
     return { statusCode: status, headers, body: JSON.stringify({ error: status === 500 ? 'Error interno del servidor' : e.message }) };
   }
 };

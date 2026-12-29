@@ -40,7 +40,7 @@ crear_tabla Mensajes   "AttributeName=id,KeyType=HASH AttributeName=ts,KeyType=R
 for t in Usuarios Choferes Semanas Plantillas Config Seguimiento Mensajes; do
   aws dynamodb wait table-exists --table-name "${PROYECTO}_$t" --region "$REGION"; done
 # Respaldo continuo (PITR) en las tablas con trabajo humano: permite restaurar a cualquier punto de los últimos 35 días.
-for t in Usuarios Choferes Seguimiento Plantillas Mensajes; do
+for t in Usuarios Choferes Semanas Seguimiento Plantillas Config Mensajes; do
   aws dynamodb update-continuous-backups --region "$REGION" --table-name "${PROYECTO}_$t" \
     --point-in-time-recovery-specification PointInTimeRecoveryEnabled=true >/dev/null; done
 
@@ -55,7 +55,7 @@ aws iam attach-role-policy --role-name "$ROLE" --policy-arn arn:aws:iam::aws:pol
 aws iam put-role-policy --role-name "$ROLE" --policy-name "${PROYECTO}_DynamoDB" --policy-document "{
   \"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",
   \"Action\":[\"dynamodb:GetItem\",\"dynamodb:PutItem\",\"dynamodb:UpdateItem\",\"dynamodb:DeleteItem\",
-              \"dynamodb:Query\",\"dynamodb:Scan\",\"dynamodb:BatchWriteItem\",\"dynamodb:BatchGetItem\"],
+              \"dynamodb:DescribeContinuousBackups\",\"dynamodb:Query\",\"dynamodb:Scan\",\"dynamodb:BatchWriteItem\",\"dynamodb:BatchGetItem\"],
   \"Resource\":[\"arn:aws:dynamodb:${REGION}:${ACCOUNT}:table/${PROYECTO}_*\",
                 \"arn:aws:dynamodb:${REGION}:${ACCOUNT}:table/${PROYECTO}_*/index/*\"]}]}"
 # Secretos de WhatsApp (token y app secret) en SSM Parameter Store, cifrados (SecureString, sin costo)

@@ -49,6 +49,7 @@ Un solo segmento por conductor (A > B > C). Solo aplica a choferes en operación
   Las altas manuales usan id `CURP-…`/`TEL-…` y se **fusionan** solas cuando DiDi manda a esa persona con su ID
   (empate por CURP o celular; se heredan reclutador, notas, asignación e historial). Solo el admin cambia "reclutado por".
 * **Permisos**: el reclutador solo ve en Asignaciones (y en Inicio/Actividad) los choferes que tiene asignados; el servidor ni siquiera le envía los demás y bloquea ver o registrar contactos de choferes ajenos. La base de Reclutamiento la ve todo el equipo. Solo el administrador asigna/reparte.
+* **Rol DEV (ITIA)**: solo lectura y sin datos. Ve *Sistema* (servicios, respaldo, fallas, último acceso del equipo), *Actividad* (quién, tipo de acción y cuándo) y *Contacto*. El servidor solo le permite las rutas de `RUTAS_DEV` y responde 403 a todo lo demás; nunca le envía choferes, métricas, notas, archivos ni cantidades. Lo asigna un administrador y no aparece en listas de asignación. Nota: quien tenga las llaves de AWS puede técnicamente leer las tablas; el rol limita el portal, no la cuenta de AWS.
 * **Importar**: todo el equipo puede importar los Excel de DiDi y su Excel de reclutas (un reclutador importa a su nombre y no toca reclutas de otros).
 * **Editar / Eliminar**: desde el detalle. Editar (nombre, celular, CURP, ciudad, auto) lo puede hacer quien ve al chofer; eliminar: el admin cualquiera, el reclutador solo sus reclutas. Si DiDi vuelve a mandar a la persona, reaparece.
 * **WhatsApp Business API (oficial)**: módulo backend/whatsapp.mjs. Envío de plantillas aprobadas por Meta (uno o en lote, con límite diario por persona), mensajes libres dentro de la ventana de 24 h, webhook /api/whatsapp/webhook (firma X-Hub-Signature-256) que guarda respuestas en la tabla Mensajes y marca SÍ/NO. Bandeja en el portal (Mensajes). Token y App Secret en SSM (/DIDI_Choferes_Tamez/whatsapp/*, SecureString); el resto en Config "whatsapp". Alta en Meta: docs/Alta WhatsApp Business API - paso a paso.md. Aviso de privacidad para la app de Meta: /privacidad.html.
@@ -78,3 +79,9 @@ backend/   index.mjs (API), defaults.mjs (plantillas y umbrales iniciales)
 web/       index.html, css/, js/ (app, api, logic, importer, util, views/*)
 infra/     setup.sh (crea todo en AWS), deploy.sh (publica)
 ```
+
+## Demo con datos ficticios
+
+`node demo/server.mjs` levanta el portal completo en http://localhost:5174 con el backend real y AWS simulado en memoria
+(usuarios `demo` = dueño del aliado, `laura` = reclutadora, `dev` = ITIA; contraseña `demo1234`). Sirve para enseñar el
+sistema, sacar capturas o grabar video sin exponer datos reales. No se publica.

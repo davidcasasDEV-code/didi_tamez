@@ -11,6 +11,7 @@ import { cargarEstadoWa, MENSAJERIA_ACTIVA } from './wa.js';
 import { renderActividad } from './views/actividad.js';
 import { renderImportar } from './views/importar.js';
 import { renderAdmin } from './views/admin.js';
+import { renderSistema } from './views/sistema.js';
 import { abrirChofer, refrescarDrawer } from './views/chofer.js';
 import { renderContacto, abrirContacto } from './views/contacto.js';
 import { botonInstalar, conectarInstalar, registrarSW, avisarNovedades, cargarNovedades, verNovedades, versionActual, invitarAvisos } from './pwa.js';
@@ -26,20 +27,26 @@ export const S = {
   ui: { filtros: null, sel: new Set(), pagina: 0, orden: null },
 };
 export const esAdmin = () => S.yo?.rol === 'admin';
-export const usuarioNombre = (u) => S.data?.usuarios.find((x) => x.usuario === u)?.nombre || u || 'Sin asignar';
+/** Dueño del sistema (ITIA): solo ve Sistema, Actividad y Contacto; el servidor no le envía datos. */
+export const esDev = () => S.yo?.rol === 'dev';
+export const ROL = { admin: 'Administrador', reclutador: 'Reclutador', dev: 'DEV · ITIA' };
+export const usuarioNombre = (u) => (S.data?.usuarios.find((x) => x.usuario === u) || S.data?.devs?.find((x) => x.usuario === u))?.nombre || u || 'Sin asignar';
 
 const VISTAS = {
+  sistema: { label: 'Sistema', icon: 'gear', render: renderSistema, dev: true },
   dashboard: { label: 'Inicio', icon: 'home', render: renderDashboard },
   resumen: { label: 'Resumen semanal', corto: 'Resumen', icon: 'note', render: renderResumen },
   choferes: { label: 'Asignaciones', corto: 'Asignados', icon: 'car', render: renderChoferes },
   reclutamiento: { label: 'Reclutamiento', corto: 'Reclutas', icon: 'users', render: renderReclutamiento },
   mensajes: { label: 'Mensajes', corto: 'Mensajes', icon: 'wa', render: renderMensajes, oculto: !MENSAJERIA_ACTIVA },
-  actividad: { label: 'Actividad', icon: 'pulse', render: renderActividad },
+  actividad: { label: 'Actividad', icon: 'pulse', render: renderActividad, dev: 'tambien' },
   importar: { label: 'Importar', icon: 'upload', render: renderImportar }, // todo el equipo puede importar los Excel de DiDi
   admin: { label: 'Administración', corto: 'Admin', icon: 'gear', render: renderAdmin, admin: true },
   // En celular no cabe en la barra de abajo: se abre desde el menú de usuario
-  contacto: { label: 'Contacto', icon: 'info', render: renderContacto, movil: false },
+  contacto: { label: 'Contacto', icon: 'info', render: renderContacto, movil: false, dev: 'tambien' },
 };
+const permitida = (k) => { const x = VISTAS[k]; return !!x && !x.oculto && (esDev() ? !!x.dev : x.dev !== true && (!x.admin || esAdmin())); };
+const inicio = () => (esDev() ? 'sistema' : 'dashboard');
 
 export function vistaActual() { return (location.hash.replace(/^#\/?/, '').split('?')[0] || 'dashboard'); }
 export function ir(v, params) { location.hash = `#/${v}${params ? '?' + new URLSearchParams(params) : ''}`; }
@@ -48,6 +55,8 @@ export function hashParams() { return new URLSearchParams(location.hash.split('?
 // ---------------------------------------------------------------- datos
 export async function cargar({ silencioso = false } = {}) {
   const data = await api('/bootstrap');
+  // Las cuentas DEV no trabajan choferes: van aparte para que no salgan en listas ni filtros del equipo
+  if (data.yo.rol !== 'dev') { data.devs = data.usuarios.filter((u) => u.rol === 'dev'); data.usuarios = data.usuarios.filter((u) => u.rol !== 'dev'); }
   S.data = data; S.yo = data.yo; S.version = data.version; S.sincronizado = new Date();
   S.d = derivar(data);
   if (MENSAJERIA_ACTIVA) await cargarEstadoWa();
@@ -138,8 +147,8 @@ function renderLogin(msg = '') {
 
 // ---------------------------------------------------------------- layout
 function navHtml(clase) {
-  const v = vistaActual();
-  return Object.entries(VISTAS).filter(([, x]) => (!x.admin || esAdmin()) && !x.oculto && !(clase === 'm' && x.movil === false)).map(([k, x]) => {
+  const v = permitida(vistaActual()) ? vistaActual() : inicio();
+  return Object.entries(VISTAS).filter(([k, x]) => permitida(k) && !(clase === 'm' && x.movil === false)).map(([k, x]) => {
     let badge = '';
     if (k === 'mensajes') {
       const n = [...S.d.values()].filter((d) => d.ch.wa_no_leidos > 0).length;
@@ -161,7 +170,7 @@ function shell() {
       <nav class="nav" id="nav">${navHtml()}</nav>
       <div class="foot">
         <div class="live"><i></i><span>En vivo</span></div>
-        <div class="me">${avatar(S.yo.nombre, S.yo.usuario)}<div style="min-width:0;flex:1"><b style="display:block;font-size:13px">${esc(S.yo.nombre)}</b><span class="small muted">${S.yo.rol === 'admin' ? 'Administrador' : 'Reclutador'}</span></div></div>
+        <div class="me">${avatar(S.yo.nombre, S.yo.usuario)}<div style="min-width:0;flex:1"><b style="display:block;font-size:13px">${esc(S.yo.nombre)}</b><span class="small muted">${ROL[S.yo.rol] || esc(S.yo.rol)}</span></div></div>
         <div class="row">
           <button class="btn sm" id="btema" title="Cambiar tema">${icon(temaIcon())}</button>
           <button class="btn sm" id="bpass" title="Cambiar contraseña">${icon('key')}</button>
@@ -187,7 +196,7 @@ function shell() {
   $('#bsalir').onclick = salir; $('#bpass').onclick = cambiarPassword;
   $('#bver').onclick = verNovedades; conectarInstalar($('.side')); document.dispatchEvent(new Event('avisos-cambio'));
   $('#bmenu').onclick = () => {
-    const m = modal(`<div class="me" style="margin-bottom:14px">${avatar(S.yo.nombre, S.yo.usuario)}<div><b>${esc(S.yo.nombre)}</b><div class="small muted">${esc(S.yo.usuario)} · ${S.yo.rol}</div></div></div>
+    const m = modal(`<div class="me" style="margin-bottom:14px">${avatar(S.yo.nombre, S.yo.usuario)}<div><b>${esc(S.yo.nombre)}</b><div class="small muted">${esc(S.yo.usuario)} · ${ROL[S.yo.rol] || esc(S.yo.rol)}</div></div></div>
       <div class="grid">${botonInstalar('btn primary', 'binstalar2')}
         <span data-avisos="btn" class="grid"></span>
         <button class="btn" id="mc">${icon('info')} Contacto</button>
@@ -223,23 +232,23 @@ export function render() {
   if (!S.data) return;
   if (!$('#nav')) shell();
   let v = vistaActual();
-  if (!VISTAS[v] || VISTAS[v].oculto || (VISTAS[v].admin && !esAdmin())) { v = 'dashboard'; }
+  if (!permitida(v)) v = inicio();
   $('#nav').innerHTML = navHtml(); $('#mnav').innerHTML = navHtml('m');
   const el = $('#view');
   el.dataset.vista = v;
   VISTAS[v].render(el);
   const id = hashParams().get('chofer');
-  if (id) abrirChofer(id);
+  if (id && !esDev()) abrirChofer(id);
   marcarLive(true);
 }
 /** Re-render sin perder scroll (para la sincronización). */
 function rerender() {
   if (!S.data || !$('#nav')) return render();
   const y = window.scrollY;
-  const v = vistaActual();
+  const v = permitida(vistaActual()) ? vistaActual() : inicio();
   $('#nav').innerHTML = navHtml(); $('#mnav').innerHTML = navHtml('m');
   // No re-pintamos Importar mientras hay un proceso en curso
-  if (v !== 'importar' && !document.querySelector('.modal')) { const el = $('#view'); el.dataset.vista = v; VISTAS[VISTAS[v] ? v : 'dashboard'].render(el); }
+  if (v !== 'importar' && !document.querySelector('.modal')) { const el = $('#view'); el.dataset.vista = v; VISTAS[v].render(el); }
   refrescarDrawer();
   window.scrollTo(0, y);
 }
@@ -250,7 +259,7 @@ window.addEventListener('hashchange', () => {
   if (v !== ultimaVista) { ultimaVista = v; window.scrollTo(0, 0); }
   const id = hashParams().get('chofer');
   if (!id) document.querySelectorAll('.drawer, .drawer-scrim').forEach((x) => x.remove());
-  if (S.data && $('#view')?.dataset.vista === v && id) { abrirChofer(id); return; }
+  if (S.data && $('#view')?.dataset.vista === v && id && !esDev()) { abrirChofer(id); return; }
   render();
 });
 

@@ -1,5 +1,5 @@
 // Administración: usuarios del equipo, plantillas de mensajes y umbrales de segmentación.
-import { S, recargar } from '../app.js';
+import { S, recargar, ROL } from '../app.js';
 import { api } from '../api.js';
 import { esc, icon, avatar, toast, modal, confirmar, fmtFecha } from '../util.js';
 import { VARIABLES_DISPONIBLES, llenar, variables, SEGMENTOS } from '../logic.js';
@@ -15,11 +15,11 @@ export function renderAdmin(el) {
   <div class="cols-2b" style="margin-bottom:14px">
     <div class="card">
       <div class="card-h"><h2 style="flex:1">Equipo</h2><button class="btn sm primary" id="nuevoU">+ Agregar persona</button></div>
-      <div class="grid">${S.data.usuarios.sort((a, b) => a.nombre.localeCompare(b.nombre)).map((x) => `
+      <div class="grid">${[...S.data.usuarios, ...(S.data.devs || [])].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((x) => `
         <div class="row" style="border:1px solid var(--border);border-radius:12px;padding:10px;${x.activo ? '' : 'opacity:.55'}">
           ${avatar(x.nombre, x.usuario)}
-          <div style="flex:1;min-width:0"><b>${esc(x.nombre)}</b><div class="small muted">${esc(x.usuario)} · ${x.rol === 'admin' ? 'Administrador' : 'Reclutador'}${x.activo ? '' : ' · inactivo'}</div></div>
-          <span class="badge">${[...S.d.values()].filter((d) => d.ch.asignado_a === x.usuario).length} choferes</span>
+          <div style="flex:1;min-width:0"><b>${esc(x.nombre)}</b><div class="small muted">${esc(x.usuario)} · ${ROL[x.rol] || esc(x.rol)}${x.activo ? '' : ' · inactivo'}</div></div>
+          <span class="badge">${x.rol === 'dev' ? 'Sin acceso a datos' : `${[...S.d.values()].filter((d) => d.ch.asignado_a === x.usuario).length} choferes`}</span>
           <button class="btn sm" data-editu="${esc(x.usuario)}">Editar</button>
         </div>`).join('')}</div>
     </div>
@@ -68,7 +68,7 @@ export function renderAdmin(el) {
       toast('Anexo D publicado'); await recargar();
     } catch (err) { toast(err.message, { tipo: 'err' }); }
   };
-  el.querySelectorAll('[data-editu]').forEach((b) => (b.onclick = () => editarUsuario(S.data.usuarios.find((x) => x.usuario === b.dataset.editu))));
+  el.querySelectorAll('[data-editu]').forEach((b) => (b.onclick = () => editarUsuario([...S.data.usuarios, ...(S.data.devs || [])].find((x) => x.usuario === b.dataset.editu))));
   el.querySelector('#nuevaP').onclick = () => editarPlantilla(null);
   el.querySelectorAll('[data-editp]').forEach((r) => (r.onclick = () => editarPlantilla(S.data.plantillas.find((p) => p.id === r.dataset.editp))));
   el.querySelector('#fum').onsubmit = async (e) => {
@@ -85,7 +85,7 @@ function editarUsuario(u) {
       <label class="field">Nombre (aparece en los mensajes como {mi_nombre})<input class="input" name="nombre" required value="${esc(u?.nombre || '')}"></label>
       <label class="field">Usuario para entrar<input class="input" name="usuario" required ${nuevo ? '' : 'disabled'} value="${esc(u?.usuario || '')}" autocapitalize="none" pattern="[a-zA-Z0-9._-]{3,30}"></label>
       <label class="field">Teléfono (opcional)<input class="input" name="telefono" value="${esc(u?.telefono || '')}"></label>
-      <label class="field">Rol<select class="input" name="rol"><option value="reclutador" ${u?.rol !== 'admin' ? 'selected' : ''}>Reclutador · ve todo, registra contactos, se asigna choferes libres</option><option value="admin" ${u?.rol === 'admin' ? 'selected' : ''}>Administrador · además importa, asigna/reparte y administra</option></select></label>
+      <label class="field">Rol<select class="input" name="rol"><option value="reclutador" ${!u || u.rol === 'reclutador' ? 'selected' : ''}>Reclutador · trabaja sus choferes asignados y los reclutas</option><option value="admin" ${u?.rol === 'admin' ? 'selected' : ''}>Administrador · ve todo, asigna y administra</option><option value="dev" ${u?.rol === 'dev' ? 'selected' : ''}>DEV (ITIA) · solo estado del sistema y actividad, sin datos</option></select></label>
       <label class="field">${nuevo ? 'Contraseña inicial' : 'Nueva contraseña (déjala vacía para no cambiarla)'}<input class="input" name="password" type="text" minlength="8" ${nuevo ? 'required' : ''} autocomplete="new-password" placeholder="mínimo 8 caracteres"></label>
       ${nuevo ? '' : `<label class="row"><input type="checkbox" name="activo" ${u.activo ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--brand)"> Usuario activo (si lo desactivas ya no podrá entrar)</label>`}
       <div class="actions"><button type="button" class="btn" data-close>Cancelar</button><button class="btn primary">Guardar</button></div>

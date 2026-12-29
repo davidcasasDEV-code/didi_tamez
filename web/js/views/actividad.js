@@ -1,5 +1,5 @@
 // Feed de actividad del equipo (se actualiza con la sincronización automática).
-import { S, esAdmin } from '../app.js';
+import { S, esAdmin, esDev } from '../app.js';
 import { api } from '../api.js';
 import { esc, icon, hace, fmtFecha, titulo, avatar } from '../util.js';
 
@@ -19,7 +19,24 @@ export function eventoHtml(e, { sinNombre = false } = {}) {
     </div></div>`;
 }
 
+/** Actividad para DEV: quién, qué tipo de acción y cuándo (el servidor no manda nada más). */
+async function renderActividadDev(el) {
+  const filtro = S.ui.actUsuario || '';
+  el.innerHTML = `<div class="topbar"><div><h1>Actividad</h1><div class="muted">Uso del portal, sin datos de choferes</div></div><div class="spacer"></div>
+    <select class="input" id="afu" style="width:auto"><option value="">Todo el equipo</option>${S.data.usuarios.map((u) => `<option value="${esc(u.usuario)}" ${filtro === u.usuario ? 'selected' : ''}>${esc(u.nombre)}</option>`).join('')}</select></div>
+    <div class="card"><div class="timeline" id="afeed"><div class="muted">Cargando…</div></div></div>`;
+  el.querySelector('#afu').onchange = (e) => { S.ui.actUsuario = e.target.value; renderActividadDev(el); };
+  const feed = el.querySelector('#afeed');
+  try {
+    const evs = (await api('/actividad?limit=200')).filter((e) => !filtro || e.usuario === filtro);
+    // Acciones iguales y seguidas de la misma persona se juntan en un solo renglón
+    const lista = evs.filter((e, i) => !i || evs[i - 1].usuario !== e.usuario || evs[i - 1].tipo !== e.tipo);
+    feed.innerHTML = lista.length ? lista.map((e) => eventoHtml(e)).join('') : '<div class="muted">Sin actividad.</div>';
+  } catch (e) { feed.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+
 export async function renderActividad(el) {
+  if (esDev()) return renderActividadDev(el);
   const filtro = S.ui.actUsuario || '';
   el.innerHTML = `<div class="topbar"><div><h1>${esAdmin() ? 'Actividad del equipo' : 'Actividad'}</h1><div class="muted">${esAdmin() ? 'Lo que cada quien está haciendo, en vivo' : 'Lo que pasa con tus choferes y reclutas'}</div></div>
     <div class="spacer"></div>

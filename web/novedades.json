@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.3.0",
+    "fecha": "2026-12-29",
+    "titulo": "Mayor privacidad de tus datos",
+    "cambios": [
+      "Nuevo rol DEV para ITIA: solo ve si el sistema funciona y la actividad general, sin acceso a choferes, números ni archivos.",
+      "Los administradores pueden ver en Administración qué cuentas tienen ese rol.",
+      "Un administrador ya no puede quitarse por error su propio rol."
+    ]
+  },
+  {
     "version": "2.2.0",
     "fecha": "2026-12-19",
     "titulo": "Código QR para compartir el portal",
