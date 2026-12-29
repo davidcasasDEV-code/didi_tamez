@@ -1,5 +1,5 @@
 // Datos 100% ficticios para demostraciones, capturas y video. Ningún nombre, teléfono o CURP es real.
-import { DEFAULT_PLANTILLAS } from '../backend/defaults.mjs';
+import { PLANTILLAS } from './plantillas.js';
 let sem = 7; const rnd = () => ((sem = (sem * 16807) % 2147483647) / 2147483647);
 const ent = (a, b) => Math.floor(a + rnd() * (b - a + 1)); const de = (xs) => xs[ent(0, xs.length - 1)];
 const NOM = ['Andrés', 'Beatriz', 'Carlos', 'Daniela', 'Ernesto', 'Fernanda', 'Gabriel', 'Hilda', 'Iván', 'Julia', 'Kevin', 'Lorena', 'Marcos', 'Norma', 'Óscar', 'Patricia', 'Ramiro', 'Sofía', 'Tomás', 'Úrsula', 'Víctor', 'Ximena', 'Yahir', 'Zulema'];
@@ -57,7 +57,7 @@ export function sembrar(hash) {
     { indicador: 'Conductores contactados', actual: 0.88 + d, target: 0.9, cumplimiento: (0.88 + d) / 0.9, peso: 0.3 }, { indicador: 'Nuevos conductores activados', actual: 13 + k, target: 15, cumplimiento: (13 - k) / 15, peso: 0.3 },
     { indicador: 'Retención de conductores', actual: 0.83 + d, target: 0.85, cumplimiento: (0.83 + d) / 0.85, peso: 0.25 }, { indicador: 'Recuperación', actual: 6, target: 10, cumplimiento: 0.6, peso: 0.15 },
     { indicador: 'Total', actual: null, target: null, cumplimiento: 0.89 + d, peso: 0.89 + d }] }));
-  T.Plantillas.push(...DEFAULT_PLANTILLAS.map((p) => ({ ...p, actualizado_en: iso(lunes) })));
+  T.Plantillas.push(...PLANTILLAS.map((p) => ({ ...p, actualizado_en: iso(lunes) })));
   T.Config.push({ clave: 'version', valor: 1 }, { clave: 'semanas_info', valor: {} }, { clave: 'importaciones', valor: [0, 1, 2].map((k) => ({ fecha: iso(new Date(lunes.getTime() + 34e6 - k * 7 * 864e5)), usuario: 'Laura Equipo', semana: W[k], archivo: 'Lista de conductores asignados.xlsx', tipo: 'asignados', resumen: { nuevos: k === 2 ? 240 : 0, actualizados: k === 2 ? 0 : 240 }, depuradas: [] })) });
   return T;
 }

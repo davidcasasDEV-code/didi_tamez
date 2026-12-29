@@ -1,5 +1,5 @@
 // Sistema: pantalla del rol DEV (ITIA). Solo dice si todo funciona y quién ha entrado; no recibe datos de choferes.
-import { ROL } from '../app.js';
+import { ROL, entrarDemo } from '../app.js';
 import { api } from '../api.js';
 import { esc, icon, avatar, hace, fmtFecha } from '../util.js';
 import { versionActual } from '../pwa.js';
@@ -9,7 +9,8 @@ const cuando = (f) => (f ? `<span title="${esc(fmtFecha(f, true))}">${hace(f)}</
 export async function renderSistema(el) {
   if (!el.querySelector('#sis')) {
     el.innerHTML = `<div class="topbar"><div><h1>Sistema</h1><div class="muted">Estado del portal · solo lectura, sin datos de choferes</div></div>
-      <div class="spacer"></div><button class="btn sm" id="srev">Revisar ahora</button></div><div id="sis"><div class="card muted">Revisando…</div></div>`;
+      <div class="spacer"></div><button class="btn sm primary" id="sdemo">Abrir demo</button><button class="btn sm" id="srev">Revisar ahora</button></div><div id="sis"><div class="card muted">Revisando…</div></div>`;
+    el.querySelector('#sdemo').onclick = () => entrarDemo();
     el.querySelector('#srev').onclick = () => renderSistema(el);
   }
   const cont = el.querySelector('#sis');

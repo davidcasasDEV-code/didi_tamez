@@ -5,7 +5,7 @@ import http from 'node:http'; import fs from 'node:fs'; import path from 'node:p
 const AQUI = path.dirname(fileURLToPath(import.meta.url)); const WEB = path.join(AQUI, '..', 'web');
 const stub = new URL('./aws-stub.mjs', import.meta.url).href;
 register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s,c,n){return s.startsWith('@aws-sdk/')?{url:${JSON.stringify(stub)},shortCircuit:true}:n(s,c)}`));
-const { sembrar } = await import('./datos.mjs');
+const { sembrar } = await import('../web/js/demo/datos.js');
 const hash = (pw) => { const s = crypto.randomBytes(16).toString('hex'); return `${s}:${crypto.scryptSync(pw, s, 64).toString('hex')}`; };
 globalThis.__TABLAS__ = sembrar(hash);
 const { handler } = await import('../backend/index.mjs');

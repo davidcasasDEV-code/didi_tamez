@@ -39,6 +39,11 @@ Un solo segmento por conductor (A > B > C). Solo aplica a choferes en operación
 **Depuración:** al importar se conservan las 3 semanas más recientes; cualquier semana más antigua se borra de `Semanas`
 (los choferes, sus asignaciones e historial de contactos se conservan).
 
+## Modo demo (interno)
+
+Con rol DEV, *Sistema → Abrir demo* muestra el portal completo con datos ficticios, como dueño o reclutadora. Corre todo en el
+navegador (`web/js/demo/`): `api()` no llama al servidor mientras está activo. Los cambios se pierden al recargar. No se anuncia en novedades.
+
 ## Secciones
 
 * **Asignaciones**: SOLO la lista semanal de conductores asignados que manda DiDi (los 300). Selección por renglón del

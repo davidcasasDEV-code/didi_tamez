@@ -1,6 +1,6 @@
 // Detalle de un chofer (panel lateral) y selector de plantillas de WhatsApp.
 import { S, esAdmin, usuarioNombre, recargar, hashParams } from '../app.js';
-import { api } from '../api.js';
+import { api, enDemo } from '../api.js';
 import { esc, icon, fmtNum, fmtMoney, fmtFecha, celBonito, telLink, waLink, toast, modal, copiar, titulo, hace, confirmar } from '../util.js';
 import { ESTATUS_CONTACTO, SEGMENTOS, semanaLabel, variables, llenar, sugerida, VARIABLES_DISPONIBLES } from '../logic.js';
 import { segHtml, estatusHtml } from './choferes.js';
@@ -284,7 +284,7 @@ export function abrirPlantillasManual(id) {
       : { tipo: 'err' });
   };
   m.el.querySelector('#tsend').onclick = () => {
-    window.open(waLink(d.ch.cel, ta.value), '_blank', 'noopener');
+    if (enDemo()) toast('En el demo no se abre WhatsApp; el contacto quedó registrado'); else window.open(waLink(d.ch.cel, ta.value), '_blank', 'noopener');
     seguimiento(id, cuerpoEnvio(actual));
     m.close();
   };

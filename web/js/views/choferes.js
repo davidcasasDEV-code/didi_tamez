@@ -1,6 +1,6 @@
 // Lista de choferes: filtros, selección múltiple, asignación/reparto y exportación.
 import { S, esAdmin, usuarioNombre, recargar, hashParams } from '../app.js';
-import { api } from '../api.js';
+import { api, marca } from '../api.js';
 import { esc, icon, fmtNum, fmtMoney, celBonito, telLink, avatar, hace, toast, modal, confirmar, cargarXLSX, titulo, colorDe, iniciales } from '../util.js';
 import { ESTATUS_CONTACTO, SEGMENTOS, semanaLabel, semanaLabelInfo, inicioSemana } from '../logic.js';
 import { abrirPlantillas } from './chofer.js';
@@ -290,7 +290,7 @@ async function exportar(lista) {
     });
     const ws = XLSX.utils.json_to_sheet(filas); const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Choferes');
-    XLSX.writeFile(wb, `Choferes_Tamez_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `Choferes_${marca().archivo}_${new Date().toISOString().slice(0, 10)}.xlsx`);
   } catch (e) { toast(e.message, { tipo: 'err' }); }
 }
 
@@ -324,6 +324,6 @@ async function exportarFormatoDidi(lista) {
     });
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas), `Lista ${semanaLabel(ws0)}`.slice(0, 31));
-    XLSX.writeFile(wb, `AutoTamez_Lista_conductores_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `${marca().archivo}_Lista_conductores_${new Date().toISOString().slice(0, 10)}.xlsx`);
   } catch (e) { toast(e.message, { tipo: 'err' }); }
 }

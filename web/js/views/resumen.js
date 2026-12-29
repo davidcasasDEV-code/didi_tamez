@@ -1,6 +1,6 @@
 // Resumen semanal global: indicadores DiDi, Asignaciones (los 300), contactos del equipo y Reclutamiento, por semana.
 import { S, usuarioNombre, esAdmin as esAdminR } from '../app.js';
-import { api } from '../api.js';
+import { api, marca } from '../api.js';
 import { esc, icon, fmtNum, fmtMoney, fmtPct, toast, cargarXLSX, titulo, avatar } from '../util.js';
 import { semanaLabel, semanaLabelInfo, partesRecluta, enEquipo } from '../logic.js';
 
@@ -25,6 +25,7 @@ function segmentoSemana(m, mPrev, u) {
 }
 
 let eventosCache = { desde: null, evs: [] };
+window.addEventListener('demo-cambio', () => { eventosCache = { desde: null, evs: [] }; });
 
 export async function renderResumen(el) {
   const semanas = S.data.semanas;
@@ -275,6 +276,6 @@ async function exportar(R, w) {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(Object.entries(R.contactos).map(([, x]) => ({ persona: x.nombre, whatsapp: x.whatsapp, llamadas: x.llamada, visitas: x.visita, choferes_contactados: x.choferes.size, respondio_si: x.si, respondio_no: x.no }))), 'Seguimiento equipo');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(R.porReclutador.map((r) => ({ reclutador: r.nombre, esperando: r.esperando, conduciendo: r.conduciendo, [`activados ${semanaLabel(w)}`]: r.activados }))), 'Reclutamiento');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(R.activados.map((a) => ({ nombre: a.nombre, id_conductor: a.id, fecha_primer_viaje: a.primer, reclutado_por: a.rec ? usuarioNombre(a.rec) : '' }))), 'Activados');
-    XLSX.writeFile(wb, `Resumen_semanal_${w}_Autos_Tamez.xlsx`);
+    XLSX.writeFile(wb, `Resumen_semanal_${w}_${marca().archivo}.xlsx`);
   } catch (e) { toast(e.message, { tipo: 'err' }); }
 }

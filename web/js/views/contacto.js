@@ -1,7 +1,7 @@
 // Contacto: quiénes somos (ITIA) y datos de los socios. También se abre desde la pantalla de entrada.
 import { esc, icon, avatar, modal, copiar, toast } from '../util.js';
 import { botonInstalar, conectarInstalar, verNovedades, versionActual } from '../pwa.js';
-import { getToken } from '../api.js';
+import { getToken, marca, enDemo } from '../api.js';
 
 const SOCIOS = [
   { nombre: 'David Alejandro Casas López', tel: '8118002801' },
@@ -41,7 +41,7 @@ export function contactoHtml() {
       </div>
     </div>`).join('')}
   </div>
-  <div class="card qr-card">
+  <div class="card qr-card ${enDemo() ? 'hidden' : ''}">
     <img class="qr-img" src="assets/qr-portal.png" alt="Código QR del portal" width="180" height="180">
     <div class="qr-txt">
       <h2>Comparte el portal</h2>
@@ -55,7 +55,7 @@ export function contactoHtml() {
     </div>
   </div>
   <div class="card row ver-card">
-    <div class="ver-txt"><b>Portal Choferes Tamez</b><div class="small muted">Versión ${esc(versionActual() ? 'v' + versionActual() : '')} · un servicio de ITIA</div></div>
+    <div class="ver-txt"><b>Portal ${marca().portal}</b><div class="small muted">Versión ${esc(versionActual() ? 'v' + versionActual() : '')} · un servicio de ITIA</div></div>
     <button class="btn sm" id="bnov" type="button">${icon('spark')} Novedades</button>
     ${botonInstalar('btn sm primary', 'binstalar3')}
     ${getToken() ? '<span data-avisos="btn sm"></span>' : ''}

@@ -1,5 +1,5 @@
 // Shell de la aplicación: sesión, estado global, navegación y sincronización en tiempo (casi) real.
-import { api, getToken, setToken } from './api.js';
+import { api, getToken, setToken, enDemo, usarDemo, marca } from './api.js';
 import { $, $$, esc, icon, avatar, toast, modal, hace } from './util.js';
 import { derivar } from './logic.js';
 import { renderDashboard } from './views/dashboard.js';
@@ -69,6 +69,7 @@ export async function recargar() { await cargar({ silencioso: true }); }
 // (así nadie importa con código viejo). Si está a media importación o con una ventana abierta, solo avisa.
 let buildActual = null; let avisoBuild = false;
 async function revisarBuild() {
+  if (enDemo()) return; // no interrumpir un recorrido
   try {
     const r = await fetch('version.json', { cache: 'no-store' }); if (!r.ok) return;
     const { v } = await r.json();
@@ -166,7 +167,7 @@ function shell() {
   $('#root').innerHTML = `
   <div class="app">
     <aside class="side">
-      <div class="brand"><img src="assets/didi-mark.jpg" alt=""><div><b>Choferes Tamez</b><span>Aliado Autorizado DiDi</span></div></div>
+      <div class="brand"><img src="assets/didi-mark.jpg" alt=""><div><b>${marca().portal}</b><span>Aliado Autorizado DiDi</span></div></div>
       <nav class="nav" id="nav">${navHtml()}</nav>
       <div class="foot">
         <div class="live"><i></i><span>En vivo</span></div>
@@ -184,14 +185,16 @@ function shell() {
       </div>
     </aside>
     <main class="main">
-      <div class="mobile-top"><img src="assets/didi-mark.jpg" alt=""><b style="flex:1">Choferes Tamez</b>
+      <div class="mobile-top"><img src="assets/didi-mark.jpg" alt=""><b style="flex:1">${marca().portal}</b>
         <div class="live"><i></i><span>En vivo</span></div>
         <button class="btn icon sm" id="btema2">${icon(temaIcon())}</button>
         <button class="btn icon sm" id="bmenu">${icon('user')}</button></div>
+      ${enDemo() ? barraDemo() : ''}
       <div id="view"></div>
     </main>
     <nav class="mobile-nav" id="mnav">${navHtml('m')}</nav>
   </div>`;
+  if (enDemo()) conectarDemo();
   $('#btema').onclick = toggleTema; $('#btema2').onclick = toggleTema;
   $('#bsalir').onclick = salir; $('#bpass').onclick = cambiarPassword;
   $('#bver').onclick = verNovedades; conectarInstalar($('.side')); document.dispatchEvent(new Event('avisos-cambio'));
@@ -212,6 +215,32 @@ function shell() {
   };
 }
 
+// ---------------------------------------------------------------- modo demo (interno, solo rol DEV)
+const CLAVE_DEMO = 'demo_usuario';
+const guardado = (v) => { try { if (v === undefined) return sessionStorage.getItem(CLAVE_DEMO); v ? sessionStorage.setItem(CLAVE_DEMO, v) : sessionStorage.removeItem(CLAVE_DEMO); } catch {} return null; };
+async function activarDemo(usuario) {
+  const m = await import('./demo/demo.js'); m.verComo(usuario); usarDemo(m); guardado(usuario);
+  S.ui = { filtros: null, sel: new Set(), pagina: 0, orden: null };
+  document.title = marca().portal; window.dispatchEvent(new Event('demo-cambio'));
+}
+/** Abre el portal completo con datos ficticios, como dueño ("demo") o reclutadora ("laura"). */
+export async function entrarDemo(usuario = 'demo') {
+  await activarDemo(usuario); $('#root').innerHTML = ''; history.replaceState(null, '', '#/dashboard'); ultimaVista = 'dashboard'; await cargar(); window.scrollTo(0, 0);
+}
+function salirDemo() { guardado(null); history.replaceState(null, '', '#/sistema'); location.reload(); }
+const barraDemo = () => `<div class="demo-bar"><span><b>Demo</b> · datos ficticios</span><span class="spacer"></span>
+  <button class="btn sm ${esAdmin() ? 'primary' : ''}" data-demo="demo">Dueño</button><button class="btn sm ${esAdmin() ? '' : 'primary'}" data-demo="laura">Reclutadora</button>
+  <button class="btn sm" id="demosalir">Salir del demo</button></div>`;
+function conectarDemo() {
+  $$('[data-demo]').forEach((b) => (b.onclick = () => entrarDemo(b.dataset.demo)));
+  $('#demosalir').onclick = salirDemo;
+}
+// Los teléfonos del demo son inventados: no se abre WhatsApp ni se marca. El contacto sí queda registrado en el demo.
+document.addEventListener('click', (e) => {
+  const a = enDemo() && e.target.closest?.('a[href^="tel:+52810000"], a[href*="wa.me/52810000"]');
+  if (a) { e.preventDefault(); toast('En el demo no se abre WhatsApp ni se hacen llamadas'); }
+}, true);
+
 function cambiarPassword() {
   const m = modal(`<h2>Cambiar contraseña</h2><form id="fp" class="grid">
     <label class="field">Contraseña actual<input class="input" type="password" name="actual" required autocomplete="current-password"></label>
@@ -224,7 +253,7 @@ function cambiarPassword() {
   };
 }
 
-function salir() { setToken(null); S.data = null; location.hash = ''; renderLogin(); }
+function salir() { if (enDemo()) return salirDemo(); setToken(null); S.data = null; location.hash = ''; renderLogin(); }
 window.addEventListener('sesion-expirada', () => renderLogin('Tu sesión expiró. Vuelve a entrar.'));
 
 // ---------------------------------------------------------------- render
@@ -265,7 +294,10 @@ window.addEventListener('hashchange', () => {
 
 async function iniciar() {
   $('#root').innerHTML = '<div class="login-wrap"><div class="muted">Cargando…</div></div>';
-  try { await cargar(); ultimaVista = vistaActual(); poll(); avisarNovedades().then(() => { const t = $('#vtag'); if (t) t.textContent = 'v' + versionActual(); invitarAvisos(); }); }
+  try {
+    if (guardado()) { if ((await api('/bootstrap')).yo.rol === 'dev') await activarDemo(guardado()); else guardado(null); }
+    await cargar(); if (enDemo()) { ultimaVista = vistaActual(); poll(); return; }
+    ultimaVista = vistaActual(); poll(); avisarNovedades().then(() => { const t = $('#vtag'); if (t) t.textContent = 'v' + versionActual(); invitarAvisos(); }); }
   catch (e) { if (getToken()) renderLogin(e.message); }
 }
 

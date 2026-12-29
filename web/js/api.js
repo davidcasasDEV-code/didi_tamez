@@ -1,5 +1,11 @@
 // Cliente de la API (/api/* lo sirve CloudFront → Lambda; mismo dominio, sin CORS).
 const BASE = window.API_BASE || '/api';
+// Modo demo (solo rol DEV): si está activo, todo se resuelve en el navegador con datos ficticios y nada llega al servidor.
+let demo = null;
+export const enDemo = () => !!demo;
+export const usarDemo = (modulo) => { demo = modulo; };
+/** Nombres que se muestran: en el demo no aparece el aliado real. */
+export const marca = () => (demo ? { portal: 'Choferes Demo', empresa: 'Tu Empresa', archivo: 'Demo' } : { portal: 'Choferes Tamez', empresa: 'Autos Tamez', archivo: 'Autos_Tamez' });
 let token = null;
 try { token = localStorage.getItem('token'); } catch {}
 
@@ -10,6 +16,7 @@ export function setToken(t) {
 }
 
 export async function api(path, { method = 'GET', body } = {}) {
+  if (demo) return demo.responder(path, method, body);
   const res = await fetch(BASE + path, {
     method,
     headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },

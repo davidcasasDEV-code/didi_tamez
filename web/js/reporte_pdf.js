@@ -1,4 +1,5 @@
 // Reporte ejecutivo semanal en PDF (se genera en el navegador con jsPDF; no pasa por ningún servidor).
+import { marca } from './api.js';
 import { S, usuarioNombre } from './app.js';
 import { semanaLabel, semanaLabelInfo } from './logic.js';
 import { titulo } from './util.js';
@@ -77,7 +78,7 @@ export async function reportePdf(R, w, wPrev, ini, fin) {
   setC([255, 255, 255]); doc.setFont('helvetica', 'bold'); doc.setFontSize(17);
   doc.text('Reporte ejecutivo semanal', M + 21, 14);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
-  doc.text(limpio(`Autos Tamez · Aliado Autorizado de DiDi · ${R.rec ? `Reporte de ${R.recNombre}` : 'Todo el equipo'}`), M + 21, 20.5);
+  doc.text(limpio(`${marca().empresa} · Aliado Autorizado de DiDi · ${R.rec ? `Reporte de ${R.recNombre}` : 'Todo el equipo'}`), M + 21, 20.5);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
   doc.text(limpio(semanaLabelInfo(w, S.data.semanas_info)), W - M, 14, { align: 'right' });
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5);
@@ -262,8 +263,8 @@ export async function reportePdf(R, w, wPrev, ini, fin) {
     doc.setPage(i);
     doc.setDrawColor(...C.linea); doc.setLineWidth(0.3); doc.line(M, 287, W - M, 287);
     setC(C.gris); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5);
-    doc.text(limpio(`Generado el ${gen} por ${S.yo.nombre} · Portal Choferes Tamez · Uso interno, contiene datos personales`), M, 291.5);
+    doc.text(limpio(`Generado el ${gen} por ${S.yo.nombre} · Portal ${marca().portal} · Uso interno, contiene datos personales`), M, 291.5);
     doc.text(`Página ${i} de ${paginas}`, W - M, 291.5, { align: 'right' });
   }
-  doc.save(`Reporte_ejecutivo_${w}${R.rec ? `_${R.recNombre.replace(/s+/g, '_')}` : ''}_Autos_Tamez.pdf`);
+  doc.save(`Reporte_ejecutivo_${w}${R.rec ? `_${R.recNombre.replace(/s+/g, '_')}` : ''}_${marca().archivo}.pdf`);
 }

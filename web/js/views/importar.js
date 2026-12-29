@@ -1,6 +1,6 @@
 // Importación de los Excel de DiDi: detección automática, semana, carga en lotes y depuración (solo 3 semanas).
 import { S, recargar, ir, esAdmin } from '../app.js';
-import { api } from '../api.js';
+import { api, enDemo } from '../api.js';
 import { esc, icon, fmtNum, fmtFecha, toast } from '../util.js';
 import { leerArchivo, TIPO_LABEL } from '../importer.js';
 import { semanaLabel, semanaKey } from '../logic.js';
@@ -21,6 +21,7 @@ export function renderImportar(el) {
         <h2 style="margin-top:8px">Arrastra aquí el Excel o haz clic</h2>
         <div class="muted small">Se lee en tu navegador; solo se envían los datos necesarios.</div>
       </label>
+      ${enDemo() ? '<button class="btn" id="xejemplo">Usar un Excel de ejemplo</button>' : ''}
       <div id="prev"></div>
     </div>
     <div class="card"><h2>Semanas en la base</h2>
@@ -33,6 +34,7 @@ export function renderImportar(el) {
 
   const dz = el.querySelector('#dz'); const fin = el.querySelector('#fin');
   fin.onchange = () => fin.files[0] && procesar(fin.files[0], el);
+  el.querySelector('#xejemplo')?.addEventListener('click', async () => procesar(await (await import('../demo/demo.js')).excelEjemplo(), el));
   dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('over'); };
   dz.ondragleave = () => dz.classList.remove('over');
   dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) procesar(f, el); };

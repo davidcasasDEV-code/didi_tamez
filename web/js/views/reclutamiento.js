@@ -1,7 +1,7 @@
 // Reclutamiento: la base de reclutas del equipo en dos partes (esperando estatus / ya conduciendo),
 // más los que aparecen en el reporte de DiDi sin que nadie los haya registrado.
 import { S, esAdmin, usuarioNombre, recargar, hashParams } from '../app.js';
-import { api } from '../api.js';
+import { api, marca } from '../api.js';
 import { esc, icon, fmtNum, celBonito, telLink, hace, toast, modal, cargarXLSX, titulo, colorDe, iniciales, confirmar } from '../util.js';
 import { semanaLabel, DOC_LABEL, partesRecluta, enEquipo } from '../logic.js';
 import { abrirPlantillas } from './chofer.js';
@@ -254,6 +254,6 @@ async function exportar(arr, hoja) {
       };
     });
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filas), hoja.slice(0, 31));
-    XLSX.writeFile(wb, `Reclutamiento_Tamez_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `Reclutamiento_${marca().archivo}_${new Date().toISOString().slice(0, 10)}.xlsx`);
   } catch (e) { toast(e.message, { tipo: 'err' }); }
 }
