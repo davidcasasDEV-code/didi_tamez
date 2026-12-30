@@ -11,7 +11,7 @@ source "$HERE/outputs.env"
 [ "$FUNCTION" = "$(cd "$HERE/.." && node -p "require('./cliente/cliente.json').prefijo")_API" ] || { echo "ALTO: outputs.env es de otro aliado" >&2; exit 1; }
 
 V=$(date +%Y%m%d%H%M%S)
-VER_ANTERIOR=$(curl -s "$PORTAL_URL/version.json" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{process.stdout.write(JSON.parse(d).version||"")}catch{}})')
+VER_ANTERIOR=$( (curl -s "$PORTAL_URL/version.json" || true) | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{process.stdout.write(JSON.parse(d).version||"")}catch{}})')
 OUT="$HERE/.build/web"; rm -rf "$OUT"; mkdir -p "$OUT"; cp -r "$HERE/../web/." "$OUT/"
 sed -i "s/__V__/$V/g" "$OUT/index.html" "$OUT/sw.js"
 (cd "$HERE" && node marca.mjs .build/web "$PORTAL_URL")   # nombre, contactos, QR y novedades de este aliado

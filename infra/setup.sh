@@ -8,7 +8,7 @@ export MSYS_NO_PATHCONV=1   # Git Bash en Windows: no reescribir rutas tipo /aws
 REGION="${AWS_REGION:-us-east-1}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 dato(){ (cd "$HERE/.." && node -p "require('./cliente/cliente.json').$1"); }
-PROYECTO="$(dato prefijo)"; ETIQUETA="$(dato etiqueta)"   # p. ej. "Aliado - Tamez"
+PROYECTO="$(dato prefijo)"; ETIQUETA="$(dato etiqueta)"   # "Aliado - <nombre>"
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 BUCKET="$(dato bucket)-${ACCOUNT}"   # S3 no permite mayúsculas ni "_"
 ROLE="${PROYECTO}_Lambda_Role"
