@@ -18,7 +18,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { cuerpo: e.data?.text() }; }
-  e.waitUntil(self.registration.showNotification(d.titulo || 'Choferes Tamez', {
+  e.waitUntil(self.registration.showNotification(d.titulo || '__PORTAL__', {
     body: d.cuerpo || 'Hay novedades en el portal.',
     icon: 'assets/icon-192.png', badge: 'assets/icon-192.png',
     tag: d.tag || 'choferes', data: { url: d.url || './' },

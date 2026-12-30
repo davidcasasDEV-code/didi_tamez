@@ -5,7 +5,7 @@ import { SSMClient, GetParameterCommand, PutParameterCommand } from '@aws-sdk/cl
 import crypto from 'node:crypto';
 
 const ssm = new SSMClient({});
-const RUTA_SSM = '/DIDI_Choferes_Tamez/whatsapp';
+const RUTA_SSM = `/${process.env.PREFIJO}/whatsapp`;
 const VERSION_GRAPH = 'v23.0';
 const VENTANA_MS = 24 * 3600 * 1000;
 

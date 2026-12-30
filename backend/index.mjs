@@ -1,4 +1,4 @@
-// DIDI_Choferes_Tamez_API — Lambda única (Node.js 22, sin dependencias externas).
+// API del portal — Lambda única (Node.js 22, sin dependencias externas). Cada aliado tiene la suya, con sus propias tablas.
 // Se expone por Function URL y CloudFront la publica bajo /api/*.
 import { DynamoDBClient, DescribeContinuousBackupsCommand } from '@aws-sdk/client-dynamodb';
 import {
@@ -8,6 +8,9 @@ import {
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { crearWhatsApp } from './whatsapp.mjs';
 import { crearPush } from './push.mjs';
+import { crearFinanzas, sinDinero, kpisSinDinero } from './finanzas.mjs';
+import { crearSuscripcion, hoyLocal } from './suscripcion.mjs';
+import { crearMonitoreo } from './monitoreo.mjs';
 import crypto from 'node:crypto';
 import { DEFAULT_PLANTILLAS, DEFAULT_UMBRALES } from './defaults.mjs';
 
@@ -15,7 +18,9 @@ const BUCKET = process.env.BUCKET;           // bucket del portal (documentos co
 const PORTAL_URL = process.env.PORTAL_URL;   // https://xxxx.cloudfront.net
 const s3 = new S3Client({});
 
-const P = 'DIDI_Choferes_Tamez_';
+// Prefijo de las tablas de ESTE aliado (lo define setup.sh). Sin él no se arranca: nunca se asume el de otro.
+if (!process.env.PREFIJO) throw new Error('Falta la variable PREFIJO');
+const P = `${process.env.PREFIJO}_`;
 const T = {
   usuarios: P + 'Usuarios',
   choferes: P + 'Choferes',
@@ -24,6 +29,7 @@ const T = {
   plantillas: P + 'Plantillas',
   config: P + 'Config',
   mensajes: P + 'Mensajes',
+  finanzas: P + 'Finanzas',
 };
 const SEMANAS_A_CONSERVAR = 3;
 const TOKEN_HORAS = 12;
@@ -33,7 +39,7 @@ const db = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
 });
 
 // ---------------------------------------------------------------- utilidades
-class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+class HttpError extends Error { constructor(status, msg, codigo) { super(msg); this.status = status; this.codigo = codigo; } }
 const nowIso = () => new Date().toISOString();
 const clean = (o) => JSON.parse(JSON.stringify(o, (k, v) => (v instanceof Set ? [...v] : v)));
 
@@ -130,16 +136,22 @@ async function auth(event) {
   if (!data) throw new HttpError(401, 'Sesión expirada, vuelve a iniciar sesión');
   const r = await db.send(new GetCommand({ TableName: T.usuarios, Key: { usuario: data.sub } }));
   if (!r.Item || r.Item.activo === false) throw new HttpError(401, 'Usuario inactivo');
+  await exigirSuscripcion(r.Item);
   return r.Item;
+}
+/** Con la suscripción suspendida solo entra ITIA; los datos no se tocan. */
+async function exigirSuscripcion(u) {
+  if (u.rol !== 'dev' && await suscripcion().suspendida()) throw new HttpError(403, 'El sistema está en espera de la renovación de la suscripción', 'suspendido');
 }
 const soloAdmin = (u) => { if (u.rol !== 'admin') throw new HttpError(403, 'Solo un administrador puede hacer esto'); };
 
-// Rol DEV (ITIA, dueño del sistema): solo lectura y sin datos del negocio. Ve si todo funciona y la actividad,
-// nunca choferes, métricas, mensajes, archivos ni cantidades. Todo lo que no esté en esta lista se rechaza.
-const ROLES = ['admin', 'reclutador', 'dev'];
-const rolValido = (r) => (ROLES.includes(r) ? r : 'reclutador');
+// Rol DEV (ITIA, dueño del sistema): sin datos del negocio. Ve si todo funciona, la actividad y los usuarios dados de alta,
+// y administra la suscripción. Nunca choferes, métricas, montos, mensajes ni archivos: lo que no esté en esta lista se rechaza.
+// La cuenta DEV solo se crea con una liga de activación (setup.sh); desde el portal no se puede crear ni modificar.
+const rolValido = (r) => (r === 'admin' ? 'admin' : 'reclutador');
 const RUTAS_DEV = new Set(['GET /version', 'GET /bootstrap', 'GET /actividad', 'GET /sistema', 'POST /password',
-  'GET /push/clave', 'POST /push/suscribir', 'POST /push/baja', 'POST /push/prueba']);
+  'GET /push/clave', 'POST /push/suscribir', 'POST /push/baja', 'POST /push/prueba', 'POST /error-cliente',
+  'GET /suscripcion', 'POST /suscripcion/renovar', 'POST /suscripcion/suspender', 'POST /suscripcion/reactivar']);
 
 // ---------------------------------------------------------------- semillas
 async function asegurarPlantillas() {
@@ -199,7 +211,7 @@ async function fusionarProvisionales(rows) {
     if (!p || p.id === id) continue;
     const heredar = {};
     for (const k of ['reclutado_por', 'reclutado_en', 'notas', 'celular_alt', 'asignado_a', 'asignado_por', 'asignado_en',
-      'estatus_contacto', 'ultimo_contacto', 'contactos', 'bienvenida_enviada', 'creado_en']) if (p[k] !== undefined && p[k] !== null) heredar[k] = p[k];
+      'estatus_contacto', 'ultimo_contacto', 'contactos', 'bienvenida_enviada', 'bloqueo', 'creado_en']) if (p[k] !== undefined && p[k] !== null) heredar[k] = p[k];
     const sets = Object.keys(heredar).map((k) => `${k} = if_not_exists(${k}, :${k})`);
     if (sets.length) {
       await db.send(new UpdateCommand({
@@ -211,6 +223,7 @@ async function fusionarProvisionales(rows) {
     const evs = await queryAll({ TableName: T.seguimiento, KeyConditionExpression: 'id = :i', ExpressionAttributeValues: { ':i': p.id } });
     await batchWrite(T.seguimiento, evs.map((e) => ({ PutRequest: { Item: { ...e, id } } })));
     await batchWrite(T.seguimiento, evs.map((e) => ({ DeleteRequest: { Key: { id: p.id, ts: e.ts } } })));
+    await finanzas().mover(p.id, id);
     await db.send(new DeleteCommand({ TableName: T.choferes, Key: { id: p.id } }));
     porCurp.delete(String(p.curp || '').toUpperCase()); porCel.delete(soloDigitos(p.celular)); porCel.delete(soloDigitos(p.celular_alt));
     fusionados++;
@@ -218,7 +231,7 @@ async function fusionarProvisionales(rows) {
   return fusionados;
 }
 async function importarLote(user, body) {
-  // Cualquier usuario del equipo puede importar los Excel de DiDi (solo actualizan datos, no reparten).
+  soloAdmin(user); // los Excel de DiDi traen ingresos
   const { tipo, semana, rows } = body;
   if (!['asignados', 'conversion', 'productividad', 'recuperacion', 'general'].includes(tipo)) throw new HttpError(400, 'Tipo de archivo no reconocido');
   if (!/^\d{4}-W\d{2}$/.test(semana || '')) throw new HttpError(400, 'Semana inválida (formato 2026-W46)');
@@ -281,10 +294,12 @@ async function importarLote(user, body) {
   });
   // Si un chofer viene en dos archivos de la misma semana, gana el último en importarse.
   await batchWrite(T.semanas, metricas);
+  await finanzas().guardar(semana, metricas.map((m) => m.PutRequest.Item));
   return { nuevos, actualizados, metricas: metricas.length, fusionados };
 }
 
 async function finalizarImport(user, body) {
+  soloAdmin(user);
   const { semana, archivo = '', tipo = '', resumen = {}, hasta = '' } = body;
   if (!/^\d{4}-W\d{2}$/.test(semana || '')) throw new HttpError(400, 'Semana inválida');
   // Semanas presentes = particiones en la tabla Semanas (scan proyectado, barato a este volumen).
@@ -307,7 +322,8 @@ async function finalizarImport(user, body) {
     const previo = info[semana]?.hasta || '';
     const h = hasta > previo ? hasta : previo;
     info[semana] = { hasta: h, parcial: h < domingo.toISOString().slice(0, 10) };
-    for (const k of Object.keys(info)) if (!conservar.includes(k)) delete info[k];
+    // Se conserva también de semanas ya depuradas: Ganancias las sigue mostrando
+    for (const k of Object.keys(info).sort().reverse().slice(110)) delete info[k];
     await putConfig('semanas_info', info);
   }
   await registrarEvento({
@@ -354,40 +370,51 @@ async function actividadDev(limit = 100) {
   }));
   return (r.Items || []).map((e) => ({ fecha: e.fecha, usuario: e.usuario, usuario_nombre: e.usuario_nombre, tipo: e.tipo }));
 }
-/** Estado del sistema para DEV: comprobaciones reales, sin leer ni devolver datos del negocio. */
-async function sistema() {
+/** Comprobaciones reales del sistema, sin leer ni devolver datos del negocio. */
+async function comprobar() {
   const medir = async (nombre, fn) => {
     const t = Date.now();
     try { const detalle = await fn(); return { nombre, ok: true, ms: Date.now() - t, detalle: detalle || '' }; }
     catch (e) { console.error('sistema', nombre, e.name); return { nombre, ok: false, ms: Date.now() - t, detalle: e.name || 'Error' }; }
   };
-  const conRespaldo = ['usuarios', 'choferes', 'semanas', 'seguimiento', 'plantillas', 'config', 'mensajes'];
-  const [checks, usuarios, eventos, importaciones, errores] = await Promise.all([
-    Promise.all([
-      medir('Base de datos', async () => {
-        await Promise.all(Object.values(T).map((TableName) => db.send(new ScanCommand({ TableName, Limit: 1, Select: 'COUNT' }))));
-      }),
-      medir('Respaldo continuo', async () => {
-        const rs = await Promise.all(conRespaldo.map((k) => db.send(new DescribeContinuousBackupsCommand({ TableName: T[k] }))));
-        if (rs.some((r) => r.ContinuousBackupsDescription?.PointInTimeRecoveryDescription?.PointInTimeRecoveryStatus !== 'ENABLED')) {
-          throw Object.assign(new Error('respaldo'), { name: 'Hay tablas sin respaldo' });
-        }
-        return 'Recuperación a cualquier punto de los últimos 35 días';
-      }),
-      medir('Avisos al celular', async () => { await push().clave(); }),
-    ]),
-    scanAll(T.usuarios, { ProjectionExpression: 'usuario, nombre, rol, activo, ultimo_acceso' }),
-    actividadDev(200), getConfig('importaciones'), getConfig('errores'),
+  return Promise.all([
+    medir('Base de datos', async () => {
+      await Promise.all(Object.values(T).map((TableName) => db.send(new ScanCommand({ TableName, Limit: 1, Select: 'COUNT' }))));
+    }),
+    medir('Respaldo continuo', async () => {
+      const rs = await Promise.all(Object.values(T).map((TableName) => db.send(new DescribeContinuousBackupsCommand({ TableName }))));
+      if (rs.some((r) => r.ContinuousBackupsDescription?.PointInTimeRecoveryDescription?.PointInTimeRecoveryStatus !== 'ENABLED')) {
+        throw Object.assign(new Error('respaldo'), { name: 'Hay tablas sin respaldo' });
+      }
+      return 'Recuperación a cualquier punto de los últimos 35 días';
+    }),
+    medir('Avisos al celular', async () => { await push().clave(); }),
+  ]);
+}
+/** Pantalla Sistema (DEV): estado, uso del servidor, fallas, usuarios dados de alta y suscripción. */
+async function sistema() {
+  const [servicios, usuarios, eventos, importaciones, errores, erroresWeb, revision, uso, plan] = await Promise.all([
+    comprobar(), scanAll(T.usuarios, { ProjectionExpression: 'usuario, nombre, rol, activo, ultimo_acceso, creado_en' }),
+    actividadDev(200), getConfig('importaciones'), getConfig('errores'), getConfig('errores_web'), getConfig('ultima_revision'),
+    monitoreo().uso(), suscripcion().resumen('dev'),
   ]);
   const ultima = {};
   for (const e of eventos) ultima[e.usuario] ||= e.fecha;
   return clean({
-    ts: nowIso(), servicios: checks,
+    ts: nowIso(), aliado: process.env.ALIADO || '', servicios, uso, revision: revision || null, suscripcion: plan,
     ultima_importacion: importaciones?.[0]?.fecha || null,
-    errores: errores || [],
-    equipo: usuarios.map((u) => ({ usuario: u.usuario, nombre: u.nombre, rol: u.rol, activo: u.activo !== false, ultimo_acceso: u.ultimo_acceso || null, ultima_accion: ultima[u.usuario] || null })),
+    errores: errores || [], errores_web: erroresWeb || [],
+    equipo: usuarios.map((u) => ({ usuario: u.usuario, nombre: u.nombre, rol: u.rol, activo: u.activo !== false, creado_en: u.creado_en || null, ultimo_acceso: u.ultimo_acceso || null, ultima_accion: ultima[u.usuario] || null })),
   });
 }
+/** Revisión automática de cada mañana (EventBridge): comprueba el sistema y manda los avisos de suscripción. */
+async function revisionDiaria() {
+  const servicios = await comprobar(); const fallas = servicios.filter((x) => !x.ok);
+  await putConfig('ultima_revision', { fecha: nowIso(), ok: !fallas.length, fallas: fallas.map((x) => x.nombre) });
+  if (fallas.length) await monitoreo().alertar(`No pasó la revisión diaria: ${fallas.map((x) => x.nombre).join(', ')}`);
+  return { ok: !fallas.length, suscripcion: await suscripcion().avisar() };
+}
+
 /** Bitácora de fallas del servidor (últimas 30) para DEV: ruta sin identificadores y tipo de error, nunca el contenido. */
 async function anotarError(event, e) {
   try {
@@ -395,6 +422,7 @@ async function anotarError(event, e) {
     const lista = (await getConfig('errores')) || [];
     lista.unshift({ fecha: nowIso(), ruta: `${event.requestContext?.http?.method || ''} ${ruta}`, error: String(e.name || 'Error').slice(0, 60) });
     await putConfig('errores', lista.slice(0, 30));
+    await monitoreo().alertar(`Falla del servidor en ${lista[0].ruta}`);
   } catch { /* si la base no responde, queda en CloudWatch */ }
 }
 
@@ -403,19 +431,20 @@ async function bootstrap(user) {
     scanAll(T.usuarios), scanAll(T.choferes), scanAll(T.semanas), scanAll(T.plantillas),
     getConfig('umbrales'), getConfig('version'), getConfig('importaciones'), getConfig('anexo_d'), getConfig('semanas_info'),
   ]);
+  const esAdmin = user.rol === 'admin'; // los montos ($) solo salen del servidor para un administrador
   const visibles = choferes.filter((c) => puedeVer(user, c));
   const ids = new Set(visibles.map((c) => c.id));
   const metricas = {}; const general = {}; const semanas = new Set();
   for (const s of semanasItems) {
     semanas.add(s.semana);
-    if (s.id === '_GENERAL') { general[s.semana] = s.kpis; continue; }
+    if (s.id === '_GENERAL') { general[s.semana] = esAdmin ? s.kpis : kpisSinDinero(s.kpis); continue; }
     if (!ids.has(s.id)) continue;
     const { semana, id, importado_en, ...m } = s;
-    (metricas[id] ||= {})[semana] = m;
+    (metricas[id] ||= {})[semana] = esAdmin ? m : sinDinero(m);
   }
   return clean({
     yo: publicUser(user),
-    usuarios: usuarios.map(publicUser),
+    usuarios: usuarios.filter((u) => u.rol !== 'dev').map(publicUser),
     choferes: visibles,
     semanas: [...semanas].sort().reverse(),
     metricas, general,
@@ -425,6 +454,7 @@ async function bootstrap(user) {
     ajustes: { anexo_d: anexo || null, liga_salida: 'https://d.didiglobal.com/salir' },
     semanas_info: semanasInfo || {},
     version: version || 0,
+    ...(esAdmin ? { suscripcion: await suscripcion().resumen() } : {}),
   });
 }
 
@@ -683,10 +713,49 @@ async function eliminarChofer(user, id) {
   await batchWrite(T.seguimiento, evs.map((e) => ({ DeleteRequest: { Key: { id: e.id, ts: e.ts } } })));
   const mets = await scanAll(T.semanas, { FilterExpression: 'id = :i', ExpressionAttributeValues: { ':i': id }, ProjectionExpression: 'semana, id' });
   await batchWrite(T.semanas, mets.map((m) => ({ DeleteRequest: { Key: { semana: m.semana, id: m.id } } })));
+  await finanzas().anonimizar(id);
   await db.send(new DeleteCommand({ TableName: T.choferes, Key: { id } }));
   await registrarEvento({ usuario: user, tipo: 'nota', resultado: `Eliminó a ${c.nombre || id}`, nota: c.reclutado_por ? 'Recluta' : fuentesDe(c).has('asignados') ? 'Lista de asignados' : '' });
   await bumpVersion();
   return { ok: true };
+}
+
+// Choferes a los que DiDi les bloqueó la cuenta: su seguimiento con soporte se lleva aparte del contacto semanal.
+const BLOQUEO_ESTADOS = { por_reportar: 'Por reportar', en_soporte: 'En soporte DiDi', apelacion: 'En apelación', reactivado: 'Reactivado', baja: 'Baja definitiva' };
+const BLOQUEO_MOTIVOS = { mal_uso: 'Mal uso de la cuenta', robo_identidad: 'Robo de identidad', documentos: 'Documentos', otro: 'Otro' };
+async function guardarBloqueo(user, id, b) {
+  const c = await choferVisible(user, id); const antes = c.bloqueo || null;
+  const estado = String(b.estado || antes?.estado || 'por_reportar'); const motivo = String(b.motivo || antes?.motivo || '');
+  if (!BLOQUEO_ESTADOS[estado]) throw new HttpError(400, 'Estado no válido');
+  if (!BLOQUEO_MOTIVOS[motivo]) throw new HttpError(400, 'Elige el motivo del bloqueo');
+  const hoy = hoyLocal(); const fecha = String(b.fecha ?? antes?.fecha ?? hoy);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || Number.isNaN(Date.parse(fecha)) || fecha > hoy) throw new HttpError(400, 'La fecha del bloqueo no es válida');
+  let responsable = antes?.responsable || c.asignado_a || c.reclutado_por || user.usuario;
+  if (b.responsable !== undefined && b.responsable !== responsable) {
+    if (user.rol !== 'admin' && b.responsable !== user.usuario) throw new HttpError(403, 'Solo un administrador puede pasar el caso a otra persona');
+    const u = (await db.send(new GetCommand({ TableName: T.usuarios, Key: { usuario: String(b.responsable) } }))).Item;
+    if (!u || u.activo === false || u.rol === 'dev') throw new HttpError(400, 'Responsable no válido');
+    responsable = u.usuario;
+  }
+  const nota = String(b.nota || '').trim().slice(0, 2000); const ts = nowIso();
+  const cerrado = ['reactivado', 'baja'].includes(estado);
+  const bloqueo = {
+    estado, motivo, fecha, responsable, activo: estado !== 'reactivado', folio: String(b.folio ?? antes?.folio ?? '').trim().slice(0, 60),
+    ultima_nota: nota || antes?.ultima_nota || '', registrado_en: antes?.registrado_en || ts, actualizado_en: ts, actualizado_por: user.usuario,
+    cerrado_en: cerrado ? (antes?.estado === estado && antes.cerrado_en) || ts : null,
+  };
+  const r = await db.send(new UpdateCommand({
+    TableName: T.choferes, Key: { id }, UpdateExpression: 'SET bloqueo = :b, actualizado_en = :ts',
+    ConditionExpression: 'attribute_exists(id)', ExpressionAttributeValues: { ':b': bloqueo, ':ts': ts }, ReturnValues: 'ALL_NEW',
+  }));
+  const reabierto = antes && !antes.activo && bloqueo.activo;
+  await registrarEvento({
+    id, usuario: user, tipo: 'bloqueo', nota, extra: { nombre: c.nombre },
+    resultado: !antes || reabierto ? `Cuenta bloqueada: ${BLOQUEO_MOTIVOS[motivo]} · ${BLOQUEO_ESTADOS[estado]}`
+      : antes.estado !== estado ? `Bloqueo → ${BLOQUEO_ESTADOS[estado]}` : 'Avance del bloqueo',
+  });
+  await bumpVersion();
+  return clean(r.Attributes);
 }
 
 async function nuevoSeguimiento(user, id, body) {
@@ -726,10 +795,11 @@ async function historial(user, id) {
 async function actividad(user, limit = 60, desde) {
   const max = Math.min(Number(limit) || 60, 200);
   // Para un reclutador: solo eventos de choferes que puede ver (y sus propias acciones generales).
-  let filtro = (e) => true;
+  const devs = new Set((await usuariosPorRol('dev')).map((u) => u.usuario)); // la cuenta técnica no aparece
+  let filtro = (e) => !devs.has(e.usuario);
   if (user.rol !== 'admin') {
     const ids = await idsVisibles(user);
-    filtro = (e) => (e.id && !e.id.startsWith('_') ? ids.has(e.id) : e.usuario === user.usuario || e.tipo === 'import');
+    filtro = (e) => !devs.has(e.usuario) && (e.id && !e.id.startsWith('_') ? ids.has(e.id) : e.usuario === user.usuario || e.tipo === 'import');
   }
   if (desde) { // todo lo ocurrido desde una fecha (para el formato semanal de DiDi)
     return clean((await queryAll({
@@ -749,22 +819,29 @@ async function actividad(user, limit = 60, desde) {
 }
 
 // usuarios
-async function crearUsuario(user, b) {
+const usuariosPorRol = async (rol) => (await scanAll(T.usuarios, { ProjectionExpression: 'usuario, rol, activo' })).filter((u) => u.rol === rol && u.activo !== false);
+async function crearUsuario(user, b, { rol } = {}) {
   soloAdmin(user);
+  if (!rol && b.rol && !['admin', 'reclutador'].includes(b.rol)) throw new HttpError(400, 'Rol no válido');
   const usuario = String(b.usuario || '').trim().toLowerCase();
   if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) throw new HttpError(400, 'Usuario inválido (3-30 caracteres: letras, números, . _ -)');
   if (!b.nombre || String(b.password || '').length < 8) throw new HttpError(400, 'Nombre y contraseña (mín. 8 caracteres) son obligatorios');
   const item = {
-    usuario, nombre: String(b.nombre).trim(), rol: rolValido(b.rol),
+    usuario, nombre: String(b.nombre).trim(), rol: rol || rolValido(b.rol),
     telefono: String(b.telefono || ''), activo: true, password: hashPassword(b.password), creado_en: nowIso(),
   };
   await db.send(new PutCommand({ TableName: T.usuarios, Item: item, ConditionExpression: 'attribute_not_exists(usuario)' }))
-    .catch((e) => { if (e.name === 'ConditionalCheckFailedException') throw new HttpError(409, 'Ese usuario ya existe'); throw e; });
+    .catch((e) => { if (e.name === 'ConditionalCheckFailedException') throw new HttpError(409, 'Ese nombre de usuario no está disponible, elige otro'); throw e; });
   await bumpVersion();
   return publicUser(item);
 }
 async function editarUsuario(user, usuario, b) {
   soloAdmin(user);
+  if (user.usuario !== undefined && !user.interno) {
+    const actual = (await db.send(new GetCommand({ TableName: T.usuarios, Key: { usuario } }))).Item;
+    if (!actual || actual.rol === 'dev') throw new HttpError(404, 'Usuario no encontrado');
+  }
+  if (b.rol && !['admin', 'reclutador'].includes(b.rol)) throw new HttpError(400, 'Rol no válido');
   const sets = []; const vals = {};
   if (b.nombre) { sets.push('nombre = :n'); vals[':n'] = String(b.nombre).trim(); }
   if (b.rol) {
@@ -789,6 +866,32 @@ async function editarUsuario(user, usuario, b) {
   return publicUser(r.Attributes);
 }
 
+/**
+ * Alta con liga de activación: un solo uso y vence en 7 días. Así cada quien elige su contraseña y nadie más la conoce.
+ * Solo se guarda la huella (hash) de la clave; la liga se genera invocando la Lambda directamente (infra/activacion.sh).
+ */
+const claveActivacion = (token) => 'activacion#' + crypto.createHash('sha256').update(String(token || '')).digest('hex');
+async function crearActivacion({ rol, nombre = '' }) {
+  if (!['admin', 'dev'].includes(rol)) throw new Error('Rol no válido');
+  await asegurarPlantillas();
+  const token = crypto.randomBytes(24).toString('base64url'); const vence = new Date(Date.now() + 7 * 864e5).toISOString();
+  await putConfig(claveActivacion(token), { rol, nombre, vence });
+  return { liga: `${PORTAL_URL}/#/activar?t=${token}`, rol, vence };
+}
+async function leerActivacion(token) {
+  const a = await getConfig(claveActivacion(token));
+  if (!a || a.vence < nowIso()) throw new HttpError(410, 'Esta liga ya se usó o venció. Pide una nueva a ITIA.');
+  return a;
+}
+async function activar(b) {
+  const a = await leerActivacion(b.token);
+  const u = await crearUsuario({ rol: 'admin' }, b, { rol: a.rol });
+  // Un solo uso: si dos personas la abren a la vez, solo la primera se queda con la cuenta
+  await db.send(new DeleteCommand({ TableName: T.config, Key: { clave: claveActivacion(b.token) }, ConditionExpression: 'attribute_exists(clave)' }))
+    .catch(async () => { await db.send(new DeleteCommand({ TableName: T.usuarios, Key: { usuario: u.usuario } })); throw new HttpError(410, 'Esta liga ya se usó'); });
+  return { token: await signToken({ sub: u.usuario, rol: u.rol }), usuario: u };
+}
+
 async function guardarPlantilla(user, id, b) {
   soloAdmin(user);
   const pid = id || `p_${crypto.randomBytes(4).toString('hex')}`;
@@ -808,6 +911,12 @@ const whatsapp = () => (wa ||= crearWhatsApp({
   db, T, cmd: { GetCommand, PutCommand, UpdateCommand }, HttpError, nowIso, getConfig, putConfig, bumpVersion,
   registrarEvento, scanAll, queryAll, soloAdmin: (u) => soloAdmin(u), choferVisible, soloDigitos,
 }));
+let fi;
+const finanzas = () => (fi ||= crearFinanzas({ db, T, cmd: { PutCommand, DeleteCommand }, HttpError, nowIso, getConfig, putConfig, bumpVersion, registrarEvento, scanAll, batchWrite, soloAdmin }));
+let su;
+const suscripcion = () => (su ||= crearSuscripcion({ HttpError, nowIso, getConfig, putConfig, bumpVersion, registrarEvento, push, usuariosPorRol }));
+let mo;
+const monitoreo = () => (mo ||= crearMonitoreo({ nowIso, getConfig, putConfig, push, usuariosPorRol }));
 let pu;
 const push = () => (pu ||= crearPush({ db, T, cmd: { PutCommand, DeleteCommand }, HttpError, nowIso, scanAll, portalUrl: PORTAL_URL }));
 
@@ -829,16 +938,12 @@ async function route(event) {
     if (!r.Item || r.Item.activo === false || !verifyPassword(String(body.password || ''), r.Item.password)) {
       throw new HttpError(401, 'Usuario o contraseña incorrectos');
     }
+    await exigirSuscripcion(r.Item);
     await db.send(new UpdateCommand({ TableName: T.usuarios, Key: { usuario }, UpdateExpression: 'SET ultimo_acceso = :t', ExpressionAttributeValues: { ':t': nowIso() } }));
     return { token: await signToken({ sub: usuario, rol: r.Item.rol }), usuario: publicUser(r.Item) };
   }
-  if (method === 'POST' && path === '/setup') {
-    // Solo funciona si aún no existe ningún usuario: crea al primer administrador.
-    const r = await db.send(new ScanCommand({ TableName: T.usuarios, Limit: 1 }));
-    if (r.Count) throw new HttpError(403, 'El sistema ya está inicializado');
-    await asegurarPlantillas();
-    return crearUsuario({ rol: 'admin' }, { ...body, rol: 'admin' });
-  }
+  if (method === 'POST' && path === '/activar/ver') { const { rol, nombre } = await leerActivacion(body.token); return { rol, nombre }; }
+  if (method === 'POST' && path === '/activar') return activar(body);
   if (method === 'GET' && path === '/salud') return { ok: true, ts: nowIso() };
 
   // ---- privadas
@@ -847,11 +952,14 @@ async function route(event) {
   if (path === '/whatsapp/webhook') return whatsapp().ruta(event, method, path, q, null, raw, PORTAL_URL);
   const user = await auth(event);
   if (user.rol === 'dev') {
-    if (!RUTAS_DEV.has(`${method} ${path}`)) throw new HttpError(403, 'El rol DEV es de solo lectura y no tiene acceso a los datos');
+    if (!RUTAS_DEV.has(`${method} ${path}`)) throw new HttpError(403, 'Esta cuenta no tiene acceso a los datos');
     if (path === '/bootstrap') return bootstrapDev(user);
     if (path === '/actividad') return actividadDev(q.limit);
     if (path === '/sistema') return sistema();
   }
+  if (method === 'POST' && path === '/error-cliente') return monitoreo().errorNavegador(body);
+  if (path.startsWith('/suscripcion')) { const r = await suscripcion().ruta(method, path, body, user); if (r !== undefined) return r; }
+  if (path.startsWith('/ganancias')) { const r = await finanzas().ruta(method, path, body, user); if (r !== undefined) return r; }
   if (path.startsWith('/whatsapp/')) {
     const r = await whatsapp().ruta(event, method, path, q, user, raw, PORTAL_URL);
     if (r !== undefined) return r;
@@ -880,7 +988,7 @@ async function route(event) {
   if (method === 'POST' && path === '/anexo') return subirAnexo(user, body);
   if (method === 'POST' && path === '/password') {
     if (!verifyPassword(String(body.actual || ''), user.password)) throw new HttpError(400, 'La contraseña actual no coincide');
-    return editarUsuario({ rol: 'admin', usuario: '' }, user.usuario, { password: body.nueva });
+    return editarUsuario({ rol: 'admin', usuario: '', interno: true }, user.usuario, { password: String(body.nueva || '') || 'x' });
   }
   if (method === 'POST' && path === '/choferes/asignar') return asignar(user, body);
   let mm;
@@ -889,6 +997,7 @@ async function route(event) {
     if (method === 'GET') return historial(user, id);
     if (method === 'POST') return nuevoSeguimiento(user, id, body);
   }
+  if ((mm = m(/^\/choferes\/([^/]+)\/bloqueo$/)) && method === 'PUT') return guardarBloqueo(user, decodeURIComponent(mm[1]), body);
   if ((mm = m(/^\/choferes\/([^/]+)$/)) && method === 'PATCH') return actualizarChofer(user, decodeURIComponent(mm[1]), body);
   if ((mm = m(/^\/choferes\/([^/]+)$/)) && method === 'DELETE') return eliminarChofer(user, decodeURIComponent(mm[1]));
   if (method === 'POST' && path === '/import/lote') return importarLote(user, body);
@@ -919,6 +1028,11 @@ async function route(event) {
 
 export const handler = async (event) => {
   // Invocación directa desde deploy.sh (no por la Function URL, que siempre trae requestContext): aviso de versión nueva
+  if (event?.tarea && !event.requestContext) {
+    if (event.tarea === 'revision_diaria') return revisionDiaria();
+    if (event.tarea === 'crear_activacion') return crearActivacion(event);
+    if (event.tarea === 'sembrar_finanzas') return finanzas().sembrar();
+  }
   if (event?.tarea === 'push_estado' && !event.requestContext) return { clave: await push().clave(), suscripciones: await push().total() };
   if (event?.tarea === 'push_version' && !event.requestContext) {
     const v = String(event.version || ''); const t = String(event.titulo || '');
@@ -932,6 +1046,6 @@ export const handler = async (event) => {
   } catch (e) {
     const status = e.status || 500;
     if (status === 500) { console.error(e); await anotarError(event, e); }
-    return { statusCode: status, headers, body: JSON.stringify({ error: status === 500 ? 'Error interno del servidor' : e.message }) };
+    return { statusCode: status, headers, body: JSON.stringify({ error: status === 500 ? 'Error interno del servidor' : e.message, ...(e.codigo ? { codigo: e.codigo } : {}) }) };
   }
 };

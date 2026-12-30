@@ -11,8 +11,8 @@ let estado = null; // { archivo, conjuntos }
 export function renderImportar(el) {
   const hist = S.data.importaciones || [];
   el.innerHTML = `
-  <div class="topbar"><div><h1>Importar Excel de DiDi</h1>
-    <div class="muted">Acepta la “Lista de conductores asignados” y el “Dashboard V2.0” semanal. Se conservan solo las 3 semanas más recientes; la 4ª se elimina automáticamente.</div></div></div>
+  <div class="topbar"><div><h1>${esAdmin() ? 'Importar Excel de DiDi' : 'Importar mis reclutas'}</h1>
+    <div class="muted">${esAdmin() ? 'Acepta la “Lista de conductores asignados” y el “Dashboard V2.0” semanal. El seguimiento conserva las 3 semanas más recientes; los ingresos de todas quedan guardados en Ganancias.' : 'Sube tu propio Excel de reclutas. Los archivos semanales de DiDi los importa el administrador.'}</div></div></div>
   <div class="cols-2">
     <div class="grid">
       <label class="dropzone" id="dz">
@@ -21,7 +21,7 @@ export function renderImportar(el) {
         <h2 style="margin-top:8px">Arrastra aquí el Excel o haz clic</h2>
         <div class="muted small">Se lee en tu navegador; solo se envían los datos necesarios.</div>
       </label>
-      ${enDemo() ? '<button class="btn" id="xejemplo">Usar un Excel de ejemplo</button>' : ''}
+      ${enDemo() && esAdmin() ? '<button class="btn" id="xejemplo">Usar un Excel de ejemplo</button>' : ''}
       <div id="prev"></div>
     </div>
     <div class="card"><h2>Semanas en la base</h2>
@@ -47,6 +47,12 @@ async function procesar(file, el) {
   try {
     const conjuntos = await leerArchivo(file);
     if (!conjuntos.length) { prev.innerHTML = '<div class="card err">No reconocí ninguna hoja de DiDi en este archivo.</div>'; estado = null; return; }
+    // Los archivos de DiDi traen ingresos: solo los importa un administrador
+    if (!esAdmin()) {
+      const mios = conjuntos.filter((c) => c.tipo === 'reclutas');
+      if (!mios.length) { prev.innerHTML = '<div class="card"><b>Este archivo lo importa el administrador.</b><p class="muted" style="margin:6px 0 0">Aquí puedes subir tu propio Excel de reclutas.</p></div>'; estado = null; return; }
+      conjuntos.splice(0, conjuntos.length, ...mios);
+    }
     estado = { archivo: file.name, conjuntos: conjuntos.map((c) => ({ ...c, incluir: true })) };
     pintarPrevia(el);
   } catch (e) { prev.innerHTML = `<div class="card err">${esc(e.message)}</div>`; estado = null; }
@@ -79,7 +85,7 @@ function pintarPrevia(el) {
         <input type="checkbox" data-inc="${i}" ${c.incluir ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--brand)">
         <div style="flex:1;min-width:180px"><b>${esc((c.etiqueta || TIPO_LABEL[c.tipo]))}</b>
           <div class="small muted">Hoja “${esc(c.hoja)}” · ${fmtNum(c.total)} ${c.tipo === 'general' ? 'indicadores' : `choferes (${nuevos} nuevos)`}</div>
-          ${vieja ? '<div class="small" style="color:var(--warn)">Esta semana es más antigua que las 3 que se conservan: se depurará al terminar.</div>' : ''}</div>
+          ${vieja ? '<div class="small" style="color:var(--warn)">Es más antigua que las 3 semanas del seguimiento: sus ingresos quedarán solo en Ganancias.</div>' : ''}</div>
         <label class="row small">Semana <input class="input" type="number" min="1" max="53" value="${+w}" data-w="${i}" style="width:70px;padding:6px 8px">
           <input class="input" type="number" min="2024" max="2100" value="${y}" data-y="${i}" style="width:84px;padding:6px 8px"></label>
       </div>`;

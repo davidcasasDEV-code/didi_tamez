@@ -1,6 +1,6 @@
 // Bandeja de WhatsApp (API oficial): conversaciones con los choferes, respuestas y estados de entrega.
 import { S, esAdmin, usuarioNombre, hashParams, recargar } from '../app.js';
-import { api } from '../api.js';
+import { api, marca } from '../api.js';
 import { esc, icon, hace, toast, titulo, celBonito } from '../util.js';
 import { waListo, ventanaAbierta, componerWa } from '../wa.js';
 
@@ -14,7 +14,7 @@ export function renderMensajes(el) {
   if (!waListo()) {
     el.innerHTML = `<div class="topbar"><div><h1>Mensajes</h1><div class="muted">Bandeja de WhatsApp Business</div></div></div>
       <div class="card empty"><h2>WhatsApp aún no está conectado</h2>
-      <p>Cuando Autos Tamez termine el alta de la API oficial de WhatsApp, aquí llegarán las respuestas de los choferes.</p>
+      <p>Cuando ${esc(marca().empresa)} termine el alta de la API oficial de WhatsApp, aquí llegarán las respuestas de los choferes.</p>
       ${esAdmin() ? '<a class="btn primary" href="#/admin">Ir a Administración → WhatsApp</a>' : ''}</div>`;
     return;
   }
@@ -28,7 +28,7 @@ export function renderMensajes(el) {
   const sinLeer = [...S.d.values()].filter((d) => d.ch.wa_no_leidos > 0).length;
 
   el.innerHTML = `
-  <div class="topbar"><div><h1>Mensajes</h1><div class="muted">WhatsApp de Autos Tamez · ${sinLeer ? `<b>${sinLeer} sin leer</b> · ` : ''}hoy llevas ${S.wa.enviados_hoy || 0} de ${S.wa.limite_diario} plantillas</div></div></div>
+  <div class="topbar"><div><h1>Mensajes</h1><div class="muted">WhatsApp de ${esc(marca().empresa)} · ${sinLeer ? `<b>${sinLeer} sin leer</b> · ` : ''}hoy llevas ${S.wa.enviados_hoy || 0} de ${S.wa.limite_diario} plantillas</div></div></div>
   <div class="wa-wrap">
     <div class="card wa-list">
       <div class="tabs" style="margin-bottom:8px">

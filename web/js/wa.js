@@ -1,6 +1,6 @@
 // WhatsApp Business API desde el portal: estado, envío de plantillas (uno o varios) y mensajes dentro de la ventana de 24 h.
 import { S, recargar } from './app.js';
-import { api } from './api.js';
+import { api, marca } from './api.js';
 import { esc, icon, modal, toast, titulo, celBonito } from './util.js';
 import { variables } from './logic.js';
 
@@ -38,7 +38,7 @@ export function componerWa(id, { alEnviar } = {}) {
   let actual = sugerirPlantilla(d, pls);
   const m = modal(`
     <div class="row" style="margin-bottom:8px"><div style="flex:1"><h2 style="margin:0">WhatsApp a ${esc(titulo(d.ch.nombre || ''))}</h2>
-      <div class="small muted">${esc(celBonito(d.ch.cel))} · enviado desde el número de Autos Tamez</div></div>
+      <div class="small muted">${esc(celBonito(d.ch.cel))} · enviado desde el número de ${esc(marca().empresa)}</div></div>
       <button class="btn icon ghost" data-close>${icon('x')}</button></div>
     ${abierta ? `<div class="badge b-ok" style="margin-bottom:10px">Ventana abierta: puedes escribirle libre hasta ${new Date(d.ch.wa_ventana_hasta).toLocaleString('es-MX', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: 'short' })}</div>` : '<div class="small muted" style="margin-bottom:10px">Solo se puede iniciar con una plantilla aprobada por Meta. Cuando conteste, podrás escribirle libre durante 24 h.</div>'}
     <div class="tabs" style="margin-bottom:10px">

@@ -1,0 +1,15 @@
+{
+  "aliado": "Tamez",
+  "etiqueta": "Aliado - Tamez",
+  "prefijo": "DIDI_Choferes_Tamez",
+  "bucket": "didi-choferes-tamez-portal",
+  "portal": "Choferes Tamez",
+  "empresa": "Autos Tamez",
+  "domicilio": "Av. Ruiz Cortines #5287, Guadalupe, Nuevo León, México",
+  "archivo": "Autos_Tamez",
+  "novedades_desde": "1.0.0",
+  "contactos": [
+    { "nombre": "David Alejandro Casas López", "tel": "8118002801" },
+    { "nombre": "Jorge Tamez Leal", "tel": "8121521293" }
+  ]
+}

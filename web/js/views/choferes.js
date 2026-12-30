@@ -56,7 +56,7 @@ const trendHtml = (t) => {
   const c = t > 0.05 ? 'up' : t < -0.05 ? 'down' : 'flat';
   return `<span class="trend ${c}" title="vs. promedio de las semanas previas">${t > 0 ? '▲' : t < 0 ? '▼' : '•'}${Math.abs(t * 100).toFixed(0)}%</span>`;
 };
-export const segHtml = (d) => (d.seg ? `<span class="seg ${d.seg}" title="Segmento calculado">${d.seg}</span>` : '<span class="seg none">—</span>');
+export const segHtml = (d) => (d.enBloqueo ? '<span class="badge b-bad" title="Cuenta bloqueada por DiDi: su seguimiento está en Bloqueados">Bloqueado</span>' : d.seg ? `<span class="seg ${d.seg}" title="Segmento calculado">${d.seg}</span>` : '<span class="seg none">—</span>');
 export const estatusHtml = (e = 'pendiente') => `<span class="badge ${ESTATUS_CONTACTO[e]?.cls || ''}">${esc(ESTATUS_CONTACTO[e]?.label || e)}</span>`;
 function asignadoHtml(u) {
   if (!u) return '<span class="badge b-warn">Sin asignar</span>';
@@ -130,7 +130,7 @@ export function renderChoferes(el) {
   <div class="table-wrap table-desktop"><table class="t">
     <thead><tr>
       ${esAdmin() || waListo() ? `<th style="width:34px"><input type="checkbox" id="chkall" ${todosSel ? 'checked' : ''} title="Seleccionar página"></th>` : ''}
-      <th>Chofer</th><th>Seg.</th><th class="num">Viajes</th><th class="num">Horas</th><th class="num">Ingreso</th>
+      <th>Chofer</th><th>Seg.</th><th class="num">Viajes</th><th class="num">Horas</th>${esAdmin() ? '<th class="num">Ingreso</th>' : ''}
       <th>Estatus DiDi</th><th>Asignado</th><th>Contacto</th><th style="width:96px"></th>
     </tr></thead>
     <tbody>${pag.map(filaHtml).join('')}</tbody>
@@ -207,7 +207,7 @@ function filaHtml(d) {
     <td>${segHtml(d)}</td>
     <td class="num nowrap"><b>${d.m0 ? fmtNum(d.m0.viajes) : '—'}</b> ${trendHtml(d.trend.viajes)}</td>
     <td class="num nowrap">${d.m0 ? fmtNum(d.m0.tsh, 1) : '—'} ${d.caidaTsh != null && d.caidaTsh < -0.149 ? trendHtml(d.caidaTsh) : ''}</td>
-    <td class="num nowrap">${d.m0 ? fmtMoney(d.m0.ingreso) : '—'}</td>
+    ${esAdmin() ? `<td class="num nowrap">${d.m0 ? fmtMoney(d.m0.ingreso) : '—'}</td>` : ''}
     <td class="small" style="max-width:180px">${esc(c.estatus_didi || '—')}</td>
     <td>${asignadoHtml(c.asignado_a)}</td>
     <td>${estatusHtml(c.estatus_contacto)}<div class="small muted nowrap">${c.ultimo_contacto ? hace(c.ultimo_contacto.fecha) : 'nunca'}${d.contactadoSemana ? ' ✓' : ''}</div></td>
@@ -223,7 +223,7 @@ function cardHtml(d) {
       <div style="flex:1;min-width:0"><b>${esc(titulo(c.nombre || '(sin nombre)'))}</b><div class="small muted">${esc(celBonito(c.cel))} · ${esc(c.estatus_didi || '')}</div></div>
       ${segHtml(d)}
     </div>
-    <div class="stats"><span>Viajes <b>${d.m0 ? fmtNum(d.m0.viajes) : '—'}</b> ${trendHtml(d.trend.viajes)}</span><span>Horas <b>${d.m0 ? fmtNum(d.m0.tsh, 1) : '—'}</b></span><span>Ingreso <b>${d.m0 ? fmtMoney(d.m0.ingreso) : '—'}</b></span>${d.docs.length ? `<span style="color:var(--warn)">${d.docs.length} doc.</span>` : ''}</div>
+    <div class="stats"><span>Viajes <b>${d.m0 ? fmtNum(d.m0.viajes) : '—'}</b> ${trendHtml(d.trend.viajes)}</span><span>Horas <b>${d.m0 ? fmtNum(d.m0.tsh, 1) : '—'}</b></span>${esAdmin() ? `<span>Ingreso <b>${d.m0 ? fmtMoney(d.m0.ingreso) : '—'}</b></span>` : ''}${d.docs.length ? `<span style="color:var(--warn)">${d.docs.length} doc.</span>` : ''}</div>
     <div class="row">${asignadoHtml(c.asignado_a)} ${estatusHtml(c.estatus_contacto)}<span class="spacer"></span>
       ${c.cel ? `<button class="btn sm wa" data-wa="${esc(c.id)}">${icon('wa')} WhatsApp</button>
       <a class="btn icon sm" href="${telLink(c.cel)}" data-tel="${esc(c.id)}">${icon('phone')}</a>` : '<span class="small muted">sin celular</span>'}</div>
@@ -281,7 +281,7 @@ async function exportar(lista) {
         id_conductor: c.id, nombre: c.nombre, celular: c.celular, curp: c.curp, ciudad: c.ciudad,
         segmento_calculado: d.seg || '', segmento_didi: c.segmento_didi || '',
         [`viajes ${semanaLabel(w0)}`]: m[w0]?.viajes ?? '', [`viajes ${semanaLabel(w1)}`]: m[w1]?.viajes ?? '', [`viajes ${semanaLabel(w2)}`]: m[w2]?.viajes ?? '',
-        [`horas ${semanaLabel(w0)}`]: m[w0]?.tsh ?? '', [`ingreso ${semanaLabel(w0)}`]: m[w0]?.ingreso ?? '',
+        [`horas ${semanaLabel(w0)}`]: m[w0]?.tsh ?? '', ...(esAdmin() ? { [`ingreso ${semanaLabel(w0)}`]: m[w0]?.ingreso ?? '' } : {}),
         estatus_didi: c.estatus_didi || '', documentos_pendientes: d.docs.map((x) => `${x.label}: ${x.estado}`).join('; '),
         asignado_a: c.asignado_a ? usuarioNombre(c.asignado_a) : '', estatus_contacto: ESTATUS_CONTACTO[c.estatus_contacto || 'pendiente']?.label,
         contactos: c.contactos || 0, ultimo_contacto: c.ultimo_contacto?.fecha?.slice(0, 16).replace('T', ' ') || '',
@@ -315,7 +315,7 @@ async function exportarFormatoDidi(lista) {
         id_conductor: c.id, nombre: c.nombre, curp: c.curp, celular: c.celular, primer_ciudad: c.ciudad,
         semana_evaluacion: d.s0 ? Number(d.s0.split('-W')[1]) : '', fecha_primer_viaje: c.fecha_primer_viaje, fecha_ultimo_viaje: c.fecha_ultimo_viaje,
         semanas_desde_dft: c.semanas_desde_dft ?? '', tiempo_conexion_horas_semana: m.tsh ?? '', viajes_totales_semana: m.viajes ?? '',
-        iph: m.iph ?? '', ipoh: m.ipoh ?? '', ingreso_por_viajes: m.ingreso ?? '', subsidy_b: m.subsidy ?? '',
+        ...(esAdmin() ? { iph: m.iph ?? '', ipoh: m.ipoh ?? '', ingreso_por_viajes: m.ingreso ?? '', subsidy_b: m.subsidy ?? '' } : {}),
         Segmento: d.seg ? `${d.seg} - ${SEGMENTOS[d.seg].nombre}` : '',
         'Contactado o no?': medios.length ? `Sí, contacto por ${medios.join(' y ')}` : '',
         Lunes: (dias[1] || []).join('\n'), Martes: (dias[2] || []).join('\n'), Miercoles: (dias[3] || []).join('\n'),

@@ -1,11 +1,22 @@
 [
   {
+    "version": "3.0.0",
+    "fecha": "2026-12-30",
+    "titulo": "Seguimiento de choferes bloqueados",
+    "cambios": [
+      "Nueva pestaña Bloqueados: marca a los choferes a los que DiDi les bloqueó la cuenta y lleva su caso con soporte por separado, con estado, folio e historial.",
+      "Mientras un chofer está bloqueado sale de los segmentos A, B y C; al reactivarse regresa solo.",
+      "Los Excel semanales de DiDi los importa el administrador; cada reclutador sigue subiendo su propio Excel de reclutas.",
+      "En el celular, el botón Más reúne el resto de las secciones.",
+      "Mejoras en las secciones de administración."
+    ]
+  },
+  {
     "version": "2.3.0",
     "fecha": "2026-12-29",
     "titulo": "Mayor privacidad de tus datos",
     "cambios": [
-      "Nuevo rol DEV para ITIA: solo ve si el sistema funciona y la actividad general, sin acceso a choferes, números ni archivos.",
-      "Los administradores pueden ver en Administración qué cuentas tienen ese rol.",
+      "Mayor protección en las cuentas y permisos del portal.",
       "Un administrador ya no puede quitarse por error su propio rol."
     ]
   },

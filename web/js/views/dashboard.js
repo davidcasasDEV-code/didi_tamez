@@ -4,6 +4,9 @@ import { api } from '../api.js';
 import { esc, icon, fmtNum, fmtMoney, fmtPct, avatar, hace } from '../util.js';
 import { semanaLabel, semanaLabelInfo, planDelDia, DIAS, SEGMENTOS } from '../logic.js';
 import { eventoHtml } from './actividad.js';
+import { esMioBloqueo } from './bloqueados.js';
+import { avisoSuscripcion } from './suscripcion.js';
+import { pintarResumenGanancias } from './ganancias.js';
 
 export function renderDashboard(el) {
   const yo = S.yo;
@@ -34,6 +37,8 @@ export function renderDashboard(el) {
   const activados = ultAct ? reclutas.filter((d) => d.ch.activado_semana === ultAct && (scope !== 'mios' || d.ch.reclutado_por === yo.usuario)).length : 0;
   const recConduciendo = reclutas.filter((d) => d.cats.has('rec_conduciendo') && d.ch.reclutado_por && (scope !== 'mios' || d.ch.reclutado_por === yo.usuario)).length;
   const sinAsignar = todos.filter((d) => !d.ch.asignado_a).length;
+
+  const bloqueados = todosBase.filter((d) => d.enBloqueo && d.ch.bloqueo.estado !== 'baja' && (scope !== 'mios' || esMioBloqueo(d))).length;
 
   const hoy = new Date(); const plan = planDelDia(hoy);
   const filtroBase = scope === 'mios' ? { asignado: yo.usuario } : {};
@@ -67,6 +72,8 @@ export function renderDashboard(el) {
     </div>` : ''}
   </div>
 
+  ${avisoSuscripcion()}
+  ${esAdmin() ? '<div id="dgan"></div>' : ''}
   <div class="cols-2" style="margin-bottom:14px">
     <div class="card today">
       <div class="card-h"><h2>Hoy toca (${DIAS[hoy.getDay()]})</h2></div>
@@ -94,6 +101,7 @@ export function renderDashboard(el) {
     ${kpi('A · Sin viajes', seg.A, 'Métrica: retención', { seg: 'A' }, 'A')}
     ${kpi('B · Horas a la baja', seg.B, 'Métrica: TSH total', { seg: 'B' }, 'B')}
     ${kpi('C · Alto potencial', seg.C, 'Métrica: TSH por conductor', { seg: 'C' }, 'C')}
+    ${bloqueados ? kpi('Bloqueados por DiDi', bloqueados, 'En seguimiento con soporte', { vista: 'bloqueados' }) : ''}
     ${kpi('Reclutas con docs pendientes', docs, 'Ver en Reclutamiento', { vista: 'reclutamiento', parte: 'esperando', tab: 'documentos' })}
     ${kpi(`Activados ${ultAct ? semanaLabel(ultAct) : ''}`, activados, 'Primer viaje (para pago)', { vista: 'reclutamiento', tab: 'activados' })}
     ${kpi('Reclutados conduciendo', recConduciendo, 'Ver en Reclutamiento', { vista: 'reclutamiento', parte: 'conduciendo' })}
@@ -106,9 +114,9 @@ export function renderDashboard(el) {
         <div class="tabs" style="margin:0">${fuentes.map((f) => `<button class="tab ${f === fuente ? 'active' : ''}" data-fuente="${f}">${FUENTE_LBL[f]}</button>`).join('')}</div></div>
       <div class="small muted" style="margin:-6px 0 6px">Promedio por conductor · ${fuente === 'asignados' ? 'lista semanal de conductores asignados' : fuente === 'productividad' ? 'nuevos conductores (Dashboard DiDi)' : 'conductores en recuperación'}</div>
       ${serie.length ? chartSemanas(serie) : '<div class="empty">Sin métricas semanales</div>'}
-      <div class="table-wrap" style="border:0"><table class="t resp" style="margin-top:8px"><thead><tr><th>Semana</th><th class="num">Conductores</th><th class="num">Viajes / cond.</th><th class="num">Ingreso / cond.</th><th class="num">Horas / cond.</th><th class="num">Con ≥1 viaje</th></tr></thead>
+      <div class="table-wrap" style="border:0"><table class="t resp" style="margin-top:8px"><thead><tr><th>Semana</th><th class="num">Conductores</th><th class="num">Viajes / cond.</th>${esAdmin() ? '<th class="num">Ingreso / cond.</th>' : ''}<th class="num">Horas / cond.</th><th class="num">Con ≥1 viaje</th></tr></thead>
       <tbody>${serie.map((s, i) => `<tr style="cursor:default"><td><b>${semanaLabel(s.w)}</b></td><td class="num">${fmtNum(s.n)}</td>
-        <td class="num nowrap">${fmtNum(s.vpc, 1)} ${delta(s.vpc, serie[i - 1]?.vpc)}</td><td class="num nowrap">${fmtMoney(s.ipc)} ${delta(s.ipc, serie[i - 1]?.ipc)}</td>
+        <td class="num nowrap">${fmtNum(s.vpc, 1)} ${delta(s.vpc, serie[i - 1]?.vpc)}</td>${esAdmin() ? `<td class="num nowrap">${fmtMoney(s.ipc)} ${delta(s.ipc, serie[i - 1]?.ipc)}</td>` : ''}
         <td class="num">${fmtNum(s.hpc, 1)}</td><td class="num nowrap">${fmtPct(s.n ? s.activos / s.n : null)}</td></tr>`).join('')}</tbody></table></div>
       <div class="small muted">Para ver la caída de un chofer en particular abre su detalle: compara su última semana contra el promedio de las previas.</div>
     </div>
@@ -133,6 +141,7 @@ export function renderDashboard(el) {
   el.querySelectorAll('[data-scope]').forEach((b) => (b.onclick = () => { S.ui.dashScope = b.dataset.scope; renderDashboard(el); }));
   el.querySelectorAll('[data-filtro]').forEach((b) => (b.onclick = () => {
     const f = JSON.parse(b.dataset.filtro);
+    if (f.vista === 'bloqueados') { ir('bloqueados'); return; }
     if (f.vista === 'reclutamiento') { S.ui.rec = { parte: f.parte || (f.tab === 'activados' ? 'conduciendo' : 'esperando'), tab: f.tab || 'todos', q: '', rec: scope === 'mios' ? yo.usuario : '', pagina: 0 }; ir('reclutamiento'); return; }
     irChoferes({ ...filtroBase, ...f });
   }));
@@ -140,6 +149,7 @@ export function renderDashboard(el) {
   el.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => ir(b.dataset.go)));
   el.querySelectorAll('[data-user]').forEach((b) => (b.onclick = () => irChoferes({ asignado: b.dataset.user, cat: 'todos' })));
 
+  if (esAdmin()) pintarResumenGanancias(el.querySelector('#dgan'));
   api('/actividad?limit=8').then((evs) => {
     const box = el.querySelector('#dact'); if (!box) return;
     box.innerHTML = evs.length ? evs.map(eventoHtml).join('') : '<div class="muted small">Sin actividad todavía.</div>';

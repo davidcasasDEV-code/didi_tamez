@@ -1,6 +1,6 @@
 // DynamoDB, S3 y SSM simulados en memoria: el demo corre el backend real sin tocar AWS.
 const TABLAS = globalThis.__TABLAS__ ||= {};
-const LLAVES = { Usuarios: ['usuario'], Choferes: ['id'], Semanas: ['semana', 'id'], Seguimiento: ['id', 'ts'], Plantillas: ['id'], Config: ['clave'], Mensajes: ['id', 'ts'] };
+const LLAVES = { Usuarios: ['usuario'], Choferes: ['id'], Semanas: ['semana', 'id'], Seguimiento: ['id', 'ts'], Plantillas: ['id'], Config: ['clave'], Mensajes: ['id', 'ts'], Finanzas: ['semana', 'id'] };
 const corto = (t) => t.split('_').pop();
 const tabla = (t) => (TABLAS[corto(t)] ||= []);
 const igual = (t, a, b) => LLAVES[corto(t)].every((k) => a[k] === b[k]);
@@ -10,7 +10,7 @@ const quitar = (t, key) => { const xs = tabla(t); const i = xs.findIndex((x) => 
 const cls = (n) => ({ [n]: class { constructor(input) { this.n = n; this.input = input; } } })[n];
 export const GetCommand = cls('Get'), PutCommand = cls('Put'), UpdateCommand = cls('Update'), DeleteCommand = cls('Delete'), ScanCommand = cls('Scan'),
   QueryCommand = cls('Query'), BatchWriteCommand = cls('BatchWrite'), DescribeContinuousBackupsCommand = cls('Backups'), PutObjectCommand = cls('PutObject'),
-  GetParameterCommand = cls('GetParameter'), PutParameterCommand = cls('PutParameter');
+  GetMetricDataCommand = cls('Metricas'), GetParameterCommand = cls('GetParameter'), PutParameterCommand = cls('PutParameter');
 
 function actualizar(p) {
   let it = buscar(p.TableName, p.Key);
@@ -29,9 +29,9 @@ class Cliente {
     if (n === 'Get') return { Item: buscar(p.TableName, p.Key) };
     if (n === 'Put') { if (p.ConditionExpression && buscar(p.TableName, p.Item)) throw Object.assign(new Error(), { name: 'ConditionalCheckFailedException' }); poner(p.TableName, p.Item); return {}; }
     if (n === 'Update') return actualizar(p);
-    if (n === 'Delete') { quitar(p.TableName, p.Key); return {}; }
+    if (n === 'Delete') { if (/attribute_exists/.test(p.ConditionExpression || '') && !buscar(p.TableName, p.Key)) throw Object.assign(new Error(), { name: 'ConditionalCheckFailedException' }); quitar(p.TableName, p.Key); return {}; }
     if (n === 'BatchWrite') { for (const [t, rs] of Object.entries(p.RequestItems)) for (const r of rs) r.PutRequest ? poner(t, r.PutRequest.Item) : quitar(t, r.DeleteRequest.Key); return {}; }
-    if (n === 'Scan') { let xs = tabla(p.TableName); if (/begins_with\(clave/.test(p.FilterExpression || '')) xs = xs.filter((x) => x.clave.startsWith('push#')); else if (/begins_with/.test(p.FilterExpression || '')) xs = xs.filter((x) => /^(CURP|TEL)-/.test(x.id)); xs = xs.slice(0, p.Limit); return { Items: [...xs], Count: xs.length }; }
+    if (n === 'Scan') { let xs = tabla(p.TableName); if (/begins_with\(clave/.test(p.FilterExpression || '')) xs = xs.filter((x) => x.clave.startsWith('push#')); else if (/begins_with/.test(p.FilterExpression || '')) xs = xs.filter((x) => /^(CURP|TEL)-/.test(x.id)); if (p.FilterExpression === 'id = :i') xs = xs.filter((x) => x.id === p.ExpressionAttributeValues[':i']); xs = xs.slice(0, p.Limit); return { Items: [...xs], Count: xs.length }; }
     if (n === 'Query') {
       const v = p.ExpressionAttributeValues; let xs = tabla(p.TableName);
       xs = v[':f'] ? xs.filter((x) => x.gpk === 'F' && (!v[':d'] || x.ts >= v[':d'])) : xs.filter((x) => x.id === (v[':id'] ?? v[':i']));
@@ -39,9 +39,10 @@ class Cliente {
       return { Items: xs.slice(0, p.ExclusiveStartKey ? 0 : v[':d'] ? undefined : 400) };
     }
     if (n === 'Backups') return { ContinuousBackupsDescription: { PointInTimeRecoveryDescription: { PointInTimeRecoveryStatus: 'ENABLED' } } };
+    if (n === 'Metricas') { const v = { solicitudes: 412, fallas: 0, promedio: 84, p95: 410, limitadas: 0 }; return { MetricDataResults: p.MetricDataQueries.map((q) => ({ Id: q.Id, Values: [v[q.Id]] })) }; }
     if (n === 'GetParameter') throw Object.assign(new Error(), { name: 'ParameterNotFound' });
     return {};
   }
 }
-export const DynamoDBClient = Cliente, S3Client = Cliente, SSMClient = Cliente;
+export const DynamoDBClient = Cliente, S3Client = Cliente, SSMClient = Cliente, CloudWatchClient = Cliente;
 export const DynamoDBDocumentClient = { from: () => new Cliente() };

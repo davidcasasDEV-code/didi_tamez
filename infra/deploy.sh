@@ -5,14 +5,16 @@
 set -euo pipefail
 export AWS_PAGER="" MSYS_NO_PATHCONV=1
 HERE="$(cd "$(dirname "$0")" && pwd)"
+if [ "${1:-}" = "api" ]; then bash "$HERE/setup.sh" >/dev/null; echo "Lambda actualizada"; fi
 source "$HERE/outputs.env"
-
-if [ "${1:-}" = "api" ]; then bash "$HERE/setup.sh" >/dev/null && echo "Lambda actualizada"; fi
+# Seguro: lo que se publica y a dónde se publica deben ser del mismo aliado (cliente/cliente.json)
+[ "$FUNCTION" = "$(cd "$HERE/.." && node -p "require('./cliente/cliente.json').prefijo")_API" ] || { echo "ALTO: outputs.env es de otro aliado" >&2; exit 1; }
 
 V=$(date +%Y%m%d%H%M%S)
 VER_ANTERIOR=$(curl -s "$PORTAL_URL/version.json" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{process.stdout.write(JSON.parse(d).version||"")}catch{}})')
 OUT="$HERE/.build/web"; rm -rf "$OUT"; mkdir -p "$OUT"; cp -r "$HERE/../web/." "$OUT/"
 sed -i "s/__V__/$V/g" "$OUT/index.html" "$OUT/sw.js"
+(cd "$HERE" && node marca.mjs .build/web "$PORTAL_URL")   # nombre, contactos, QR y novedades de este aliado
 # Versión visible (la más reciente de web/novedades.json): se muestra en el portal con lo que se agregó
 VER=$(node -e 'process.stdout.write(require(process.argv[1])[0].version)' "$(command -v cygpath >/dev/null && cygpath -w "$OUT/novedades.json" || echo "$OUT/novedades.json")")
 # version.json: el portal abierto la consulta cada 20 s y se recarga solo cuando cambia (nadie se queda con código viejo)

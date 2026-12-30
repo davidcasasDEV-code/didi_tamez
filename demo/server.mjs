@@ -8,18 +8,23 @@ register('data:text/javascript,' + encodeURIComponent(`export async function res
 const { sembrar } = await import('../web/js/demo/datos.js');
 const hash = (pw) => { const s = crypto.randomBytes(16).toString('hex'); return `${s}:${crypto.scryptSync(pw, s, 64).toString('hex')}`; };
 globalThis.__TABLAS__ = sembrar(hash);
+process.env.PREFIJO = 'Demo'; process.env.AWS_LAMBDA_FUNCTION_NAME = 'Demo_API'; process.env.ALIADO = 'Aliado - Demo'; process.env.PORTAL_URL = `http://localhost:${process.env.PORT || 5174}`;
+const { reemplazar, moduloCliente } = await import('../infra/marca.mjs');
+// Marca neutra: el nombre del aliado real no aparece en el demo
+const CLIENTE = { portal: 'Choferes Demo', empresa: 'Tu Empresa', archivo: 'Demo', contactos: [{ nombre: 'Contacto ITIA', tel: '8100000000' }] };
 const { handler } = await import('../backend/index.mjs');
 const TIPO = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml' };
-// Marca neutra: el nombre del aliado real no aparece en el demo
-const neutro = (s) => s.replace(/Choferes Tamez/g, 'Choferes Demo').replace(/Autos ?Tamez/g, 'Tu Empresa').replace(/Av Ruiz Cortines #5287, en Guadalupe Nuevo Leon/g, 'tu ciudad').replace(/__V__/g, 'demo');
+const neutro = (s) => reemplazar(s, CLIENTE).replace(/__V__/g, 'demo');
 const leer = (req) => new Promise((ok) => { let b = ''; req.on('data', (d) => (b += d)).on('end', () => ok(b)); });
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'); const cuerpo = await leer(req);
   if (u.pathname.startsWith('/api/')) {
     const r = await handler({ rawPath: u.pathname, headers: req.headers, body: cuerpo || undefined, queryStringParameters: Object.fromEntries(u.searchParams), requestContext: { http: { method: req.method } } });
-    res.writeHead(r.statusCode, r.headers); return res.end(neutro(r.body));
+    res.writeHead(r.statusCode, r.headers); return res.end(r.body);
   }
   if (u.pathname === '/version.json') return res.end('{"v":"demo"}');
+  if (u.pathname === '/js/cliente.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end(moduloCliente(CLIENTE, process.env.PORTAL_URL + '/')); }
+  if (u.pathname === '/assets/qr-portal.png') { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(fs.readFileSync(path.join(AQUI, '..', 'cliente', 'qr-portal.png'))); }
   const f = path.join(WEB, u.pathname === '/' ? 'index.html' : decodeURIComponent(u.pathname));
   if (!f.startsWith(WEB) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
   const ext = path.extname(f); const b = fs.readFileSync(f);

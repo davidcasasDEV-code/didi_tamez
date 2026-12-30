@@ -14,6 +14,7 @@ const ahora = () => new Date().toISOString();
 const dig = (v) => String(v || '').replace(/\D/g, '').slice(-10);
 const falla = (m) => { throw new Error(m); };
 const admin = () => yo.rol === 'admin' || falla('Solo un administrador puede hacer esto');
+const DINERO = ['ingreso', 'iph', 'ipoh', 'subsidy'];
 const ve = (c) => yo.rol === 'admin' || c.asignado_a === yo.usuario || !c.fuentes.has('asignados') || !!c.reclutado_por;
 const salida = (x) => JSON.parse(JSON.stringify(x, (k, v) => (v instanceof Set ? [...v] : v)));
 const chofer = (id) => T.Choferes.find((c) => c.id === id && ve(c)) || falla('Chofer no encontrado');
@@ -25,9 +26,9 @@ function evento(tipo, resultado, c, mas = {}) {
 
 function bootstrap() {
   const choferes = T.Choferes.filter(ve); const ids = new Set(choferes.map((c) => c.id)); const metricas = {}; const general = {};
-  for (const { semana, id, kpis, importado_en, ...m } of T.Semanas) { if (id === '_GENERAL') general[semana] = kpis; else if (ids.has(id)) (metricas[id] ||= {})[semana] = m; }
-  return { yo, usuarios: T.Usuarios, choferes, semanas: [...new Set(T.Semanas.map((s) => s.semana))].sort().reverse(), metricas, general,
-    plantillas: T.Plantillas.sort((a, b) => (a.orden ?? 99) - (b.orden ?? 99)), umbrales, importaciones: conf('importaciones').valor, ajustes: { anexo_d: anexo, liga_salida: 'https://ejemplo.com/salir' }, semanas_info: {}, version };
+  for (const { semana, id, kpis, importado_en, ...m } of T.Semanas) { if (id === '_GENERAL') general[semana] = kpis; else if (ids.has(id)) (metricas[id] ||= {})[semana] = yo.rol === 'admin' ? m : Object.fromEntries(Object.entries(m).filter(([k]) => !DINERO.includes(k))); }
+  return { yo, usuarios: T.Usuarios.filter((u) => u.rol !== 'dev'), choferes, semanas: [...new Set(T.Semanas.map((s) => s.semana))].sort().reverse(), metricas, general,
+    plantillas: T.Plantillas.sort((a, b) => (a.orden ?? 99) - (b.orden ?? 99)), umbrales, importaciones: conf('importaciones').valor, ajustes: { anexo_d: anexo, liga_salida: 'https://ejemplo.com/salir' }, semanas_info: {}, version, ...(yo.rol === 'admin' ? { suscripcion: { ...conf('suscripcion').valor, dias: 5, renovaciones: [] } } : {}) };
 }
 function actividad(q) {
   const ids = new Set(T.Choferes.filter(ve).map((c) => c.id));
@@ -58,9 +59,23 @@ function recluta(b) {
     reclutado_por: yo.rol === 'admin' ? b.reclutado_por || yo.usuario : yo.usuario, reclutado_en: ahora(), notas: b.notas || undefined, estatus_contacto: 'pendiente', contactos: 0, creado_en: ahora() };
   T.Choferes.push(c); evento('nota', 'Nuevo recluta registrado', c); return { id: c.id, yaExistia: false };
 }
+const NOM_ESTADO = { por_reportar: 'Por reportar', en_soporte: 'En soporte DiDi', apelacion: 'En apelación', reactivado: 'Reactivado', baja: 'Baja definitiva' };
+function bloqueo(c, b) {
+  if (!b.motivo && !c.bloqueo) falla('Elige el motivo del bloqueo'); const a = c.bloqueo; const estado = b.estado || a?.estado || 'por_reportar'; const cerrado = ['reactivado', 'baja'].includes(estado);
+  c.bloqueo = { responsable: c.asignado_a || c.reclutado_por || yo.usuario, registrado_en: ahora(), folio: '', ...a, ...b, estado, activo: estado !== 'reactivado', ultima_nota: b.nota || a?.ultima_nota || '', actualizado_en: ahora(), cerrado_en: cerrado ? a?.cerrado_en || ahora() : null };
+  evento('bloqueo', !a ? 'Cuenta bloqueada' : a.estado !== estado ? `Bloqueo → ${NOM_ESTADO[estado]}` : 'Avance del bloqueo', c, { nota: b.nota || '' }); return c;
+}
+function ganancias(k, partes, b) {
+  admin(); const cfg = conf('ganancia_pct');
+  if (k === 'GET /ganancias') return { semanas: [...new Set(T.Finanzas.map((s) => s.semana))].sort(), pct: cfg.valor, columnas: ['semana', 'id', 'fuente', 'viajes', 'tsh', 'ingreso'], filas: T.Finanzas.map((s) => [s.semana, s.id, s.fuente, s.viajes, s.tsh, s.ingreso]) };
+  if (k === 'PUT /ganancias/pct') { if (!(b.pct > 0 && b.pct <= 100)) falla('El porcentaje debe ser mayor a 0 y máximo 100'); cfg.valor = [...cfg.valor.filter((x) => x.desde !== b.desde), { ...b, por: yo.nombre }].sort((x, y) => x.desde.localeCompare(y.desde)); }
+  else cfg.valor = cfg.valor.filter((x) => x.desde !== partes[2]);
+  evento('ajuste', 'Actualizó el porcentaje de ganancia'); return { ok: true };
+}
 function lote({ tipo, semana, rows }) {
+  admin();
   let nuevos = 0, actualizados = 0;
-  const metrica = (id, m) => { T.Semanas = T.Semanas.filter((s) => !(s.semana === semana && s.id === id)); T.Semanas.push({ semana, id, ...m }); };
+  const metrica = (id, m) => { T.Semanas = T.Semanas.filter((s) => !(s.semana === semana && s.id === id)); T.Semanas.push({ semana, id, ...m }); if (id !== '_GENERAL') { T.Finanzas = T.Finanzas.filter((s) => !(s.semana === semana && s.id === id)); T.Finanzas.push({ semana, id, fuente: m.fuente || '', viajes: m.viajes || 0, tsh: m.tsh || 0, ingreso: m.ingreso || 0 }); } };
   if (tipo === 'general') { metrica('_GENERAL', { kpis: rows }); return { nuevos, actualizados, metricas: 0 }; }
   for (const { metricas, ...r } of rows) {
     let c = T.Choferes.find((x) => x.id === r.id);
@@ -93,6 +108,8 @@ function ruta(path, method, b) {
     evento('asignacion', b.usuario ? `Asignó ${xs.length} chofer(es) a ${T.Usuarios.find((x) => x.usuario === b.usuario).nombre}` : `Liberó ${xs.length} chofer(es)`); return { asignados: xs.length, omitidos: 0 };
   }
   if (partes[0] === 'choferes' && partes[2] === 'seguimiento') { const c = chofer(partes[1]); return method === 'POST' ? seguimiento(c, b) : T.Seguimiento.filter((e) => e.id === c.id).sort((x, y) => (x.ts < y.ts ? 1 : -1)); }
+  if (partes[0] === 'choferes' && partes[2] === 'bloqueo') return bloqueo(chofer(partes[1]), b);
+  if (partes[0] === 'ganancias') return ganancias(k, partes, b);
   if (partes[0] === 'choferes' && method === 'PATCH') return editar(chofer(partes[1]), b);
   if (partes[0] === 'choferes' && method === 'DELETE') { const c = chofer(partes[1]); T.Choferes = T.Choferes.filter((x) => x !== c); T.Semanas = T.Semanas.filter((s) => s.id !== c.id); evento('nota', `Eliminó a ${c.nombre}`); return { ok: true }; }
   if (k === 'POST /reclutas') return recluta(b);

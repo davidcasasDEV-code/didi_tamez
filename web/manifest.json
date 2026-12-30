@@ -1,6 +1,6 @@
 {
-  "name": "Choferes Tamez · Seguimiento DiDi",
-  "short_name": "Choferes Tamez",
+  "name": "__PORTAL__ · Seguimiento DiDi",
+  "short_name": "__PORTAL__",
   "description": "Seguimiento y control de choferes para Aliados Autorizados de DiDi. Un servicio de ITIA.",
   "id": "./",
   "start_url": "./",

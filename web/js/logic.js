@@ -1,5 +1,5 @@
 // Reglas de negocio: segmentos A/B/C, comparativa de 3 semanas, documentos pendientes, plantillas y plan del día.
-import { primerNombre, titulo, fmtNum, fmtMoney } from './util.js';
+import { primerNombre, titulo, fmtNum } from './util.js';
 
 export const DOC_LABEL = { ine: 'INE', licencia: 'Licencia de conducir', tarjeta: 'Tarjeta de circulación', foto: 'Foto de perfil' };
 const DOC_MALO = /sin subir|rechaz|expirad/i;
@@ -14,6 +14,15 @@ export const ESTATUS_CONTACTO = {
   no_interesado: { label: 'No interesado', cls: 'b-bad' },
   opt_out: { label: 'Opt-out (no contactar)', cls: 'b-bad' },
 };
+// Cuentas que DiDi bloqueó: se llevan con soporte, fuera del contacto semanal
+export const BLOQUEO_ESTADOS = {
+  por_reportar: { label: 'Por reportar', cls: 'b-bad' },
+  en_soporte: { label: 'En soporte DiDi', cls: 'b-warn' },
+  apelacion: { label: 'En apelación', cls: 'b-brand' },
+  reactivado: { label: 'Reactivado', cls: 'b-ok' },
+  baja: { label: 'Baja definitiva', cls: '' },
+};
+export const BLOQUEO_MOTIVOS = { mal_uso: 'Mal uso de la cuenta', robo_identidad: 'Robo de identidad', documentos: 'Documentos', otro: 'Otro' };
 export const SEGMENTOS = {
   A: { nombre: 'Sin viajes', metrica: 'Retención', plan: 'Lun mensaje · Mar llamada · Jue seguimiento' },
   B: { nombre: 'Horas a la baja', metrica: 'TSH total / por conductor', plan: 'Mar recomendación de horarios y zonas · Jue seguimiento' },
@@ -72,6 +81,16 @@ export function partesRecluta(d, u = '') {
 const enEquipo = (d) => !!d.ch.reclutado_por || Object.keys(d.ch.listas || {}).length > 0;
 export { enEquipo };
 
+/** Segmento de la lista de asignados en una semana dada (mismas reglas que Asignaciones). */
+export function segmentoSemana(m, mPrev, u) {
+  if (!m || m.fuente !== 'asignados') return null;
+  const v = +m.viajes || 0; const t0 = +m.tsh || 0; const t1 = mPrev ? +mPrev.tsh || 0 : 0;
+  if (v === 0) return 'A';
+  if (v < u.b_viajes_max || (t1 > 0 && t0 <= t1 * (1 - u.b_caida_tsh_pct / 100))) return 'B';
+  if (v > u.c_viajes_min) return 'C';
+  return null;
+}
+
 /** Calcula, para cada chofer, sus métricas por semana, tendencia, segmento y categorías. */
 export function derivar(data) {
   const u = data.umbrales; const lunes = inicioSemana().toISOString();
@@ -84,7 +103,8 @@ export function derivar(data) {
     const m0 = s0 ? m[s0] : null, m1 = s1 ? m[s1] : null, m2 = s2 ? m[s2] : null;
     const fuentes = new Set(ch.fuentes || []);
     const est = ch.estatus_didi || '';
-    const bloqueado = /bloquead|bgc no aprob|curp erron/i.test(est);
+    const enBloqueo = !!ch.bloqueo?.activo; // marcado por el equipo; vuelve a los segmentos al reactivarse
+    const bloqueado = enBloqueo || /bloquead|bgc no aprob|curp erron/i.test(est);
 
     // Segmento (prioridad A > B > C). Solo para choferes en operación (lista de asignados o productividad).
     let seg = null;
@@ -137,8 +157,8 @@ export function derivar(data) {
 
     const contactadoSemana = !!(ch.ultimo_contacto?.fecha && ch.ultimo_contacto.fecha >= lunes);
     out.set(ch.id, {
-      ch, semanas, s0, s1, s2, m0, m1, m2, seg, docs, cats, bloqueado, contactadoSemana,
-      trend: { viajes: tend('viajes'), ingreso: tend('ingreso'), tsh: tend('tsh') }, caidaTsh,
+      ch, semanas, s0, s1, s2, m0, m1, m2, seg, docs, cats, bloqueado, enBloqueo, contactadoSemana,
+      trend: { viajes: tend('viajes'), ingreso: m0?.ingreso === undefined ? null : tend('ingreso'), tsh: tend('tsh') }, caidaTsh,
       viajesProm: prom('viajes'),
     });
   }
@@ -160,7 +180,6 @@ export function variables(d, yo, ajustes = {}) {
     viajes: d.m0 ? fmtNum(d.m0.viajes) : '0',
     viajes_prev: d.m1 ? fmtNum(d.m1.viajes) : '—',
     horas: d.m0 ? fmtNum(d.m0.tsh, 1) : '0',
-    ingreso: d.m0 ? fmtMoney(d.m0.ingreso) : '$0',
     docs_pendientes: docs,
     promocion: ch.promocion && ch.promocion !== 'null' ? ch.promocion.replace(/\{\{[^}]+\}\}/g, '').trim() : 'consulta las promociones activas en tu app',
     ciudad: ch.ciudad || '',
@@ -170,7 +189,7 @@ export function variables(d, yo, ajustes = {}) {
     liga_salida: ajustes.liga_salida || 'https://d.didiglobal.com/salir',
   };
 }
-export const VARIABLES_DISPONIBLES = ['nombre', 'nombre_completo', 'mi_nombre', 'viajes', 'viajes_prev', 'horas', 'ingreso', 'docs_pendientes', 'promocion', 'ciudad', 'estatus_didi', 'comparativa', 'liga_anexo_d', 'liga_salida'];
+export const VARIABLES_DISPONIBLES = ['nombre', 'nombre_completo', 'mi_nombre', 'viajes', 'viajes_prev', 'horas', 'docs_pendientes', 'promocion', 'ciudad', 'estatus_didi', 'comparativa', 'liga_anexo_d', 'liga_salida'];
 export const llenar = (texto, vars) => String(texto).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
 
 /** Plantilla sugerida según la situación del chofer. */

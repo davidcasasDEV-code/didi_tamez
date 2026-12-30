@@ -3,7 +3,7 @@
 // - iPhone / iPad: Safari no tiene ese diálogo; se muestran los pasos de «Agregar a inicio».
 // - El service worker (sw.js) siempre pide la versión más reciente a la red, así que la app abre actualizada.
 import { esc, icon, modal, toast, fmtFecha } from './util.js';
-import { api } from './api.js';
+import { api, marca } from './api.js';
 
 let avisoInstalar = null; // evento beforeinstallprompt guardado para usarlo cuando la persona toque el botón
 
@@ -51,7 +51,7 @@ export async function instalarApp() {
   } else {
     pasos = `<ol class="pasos">
       <li>En <b>Chrome</b> o <b>Edge</b>, busca el ícono de instalar ${icon('down')} al final de la barra de direcciones.</li>
-      <li>O abre el menú <b>⋮</b> y elige <b>«Instalar Choferes Tamez»</b>.</li>
+      <li>O abre el menú <b>⋮</b> y elige <b>«Instalar ${esc(marca().portal)}»</b>.</li>
       <li>En el celular, abre esta misma dirección para instalarla ahí.</li></ol>`;
   }
   modal(`<h2>${icon('phoneapp')} Instalar la app</h2>

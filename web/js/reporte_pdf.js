@@ -1,6 +1,6 @@
 // Reporte ejecutivo semanal en PDF (se genera en el navegador con jsPDF; no pasa por ningún servidor).
 import { marca } from './api.js';
-import { S, usuarioNombre } from './app.js';
+import { S, usuarioNombre, esAdmin } from './app.js';
 import { semanaLabel, semanaLabelInfo } from './logic.js';
 import { titulo } from './util.js';
 
@@ -9,14 +9,14 @@ const LIBS = [
   'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js',
 ];
 let cargadas;
-function cargarLibs() {
+export function cargarLibs() {
   cargadas ||= LIBS.reduce((p, src) => p.then(() => new Promise((res, rej) => {
     const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('No se pudo cargar el generador de PDF'));
     document.head.appendChild(s);
   })), Promise.resolve());
   return cargadas;
 }
-async function logoDataUrl() {
+export async function logoDataUrl() {
   try {
     const b = await (await fetch('assets/didi-mark.jpg')).blob();
     return await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(b); });
@@ -24,15 +24,15 @@ async function logoDataUrl() {
 }
 
 // ---------- formato (solo caracteres que soporta la fuente estándar del PDF)
-const n0 = (v) => (v == null || Number.isNaN(+v) ? '-' : Math.round(+v).toLocaleString('es-MX'));
-const n1 = (v) => (v == null || Number.isNaN(+v) ? '-' : (+v).toLocaleString('es-MX', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
-const money = (v) => (v == null ? '-' : '$' + Math.round(+v).toLocaleString('es-MX'));
-const pct = (v, d = 0) => (v == null || !Number.isFinite(+v) ? '-' : `${(+v * 100).toFixed(d)}%`);
+export const n0 = (v) => (v == null || Number.isNaN(+v) ? '-' : Math.round(+v).toLocaleString('es-MX'));
+export const n1 = (v) => (v == null || Number.isNaN(+v) ? '-' : (+v).toLocaleString('es-MX', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
+export const money = (v) => (v == null ? '-' : '$' + Math.round(+v).toLocaleString('es-MX'));
+export const pct = (v, d = 0) => (v == null || !Number.isFinite(+v) ? '-' : `${(+v * 100).toFixed(d)}%`);
 const delta = (a, b) => (b ? (a - b) / b : null);
 const deltaTxt = (d) => (d == null ? '' : `${d > 0 ? '+' : ''}${(d * 100).toFixed(0)}% vs sem. anterior`);
-const limpio = (t) => String(t ?? '').replace(/[^\u0000-ÿ–—‘’“”•€]/g, '');
+export const limpio = (t) => String(t ?? '').replace(/[^\u0000-ÿ–—‘’“”•€]/g, '');
 
-const C = {
+export const C = {
   marca: [255, 80, 0], marca2: [255, 122, 61], suave: [255, 241, 234], texto: [31, 27, 24], gris: [111, 102, 96],
   linea: [233, 228, 223], ok: [19, 138, 77], mal: [198, 40, 40], aviso: [176, 106, 0], A: [217, 45, 32], B: [29, 95, 209], Cc: [47, 42, 38],
 };
@@ -108,7 +108,7 @@ export async function reportePdf(R, w, wPrev, ini, fin) {
     ['Con al menos 1 viaje', `${n0(o.activos)} (${pct(o.n ? o.activos / o.n : 0)})`, delta(o.activos, p.activos)],
     ['Viajes por conductor', n1(o.vpc), delta(o.vpc, p.vpc)],
     ['Horas conectado (prom.)', n1(o.hpc), delta(o.hpc, p.hpc)],
-    ['Ingreso por viajes', money(o.ingreso), delta(o.ingreso, p.ingreso)],
+    esAdmin() ? ['Ingreso por viajes', money(o.ingreso), delta(o.ingreso, p.ingreso)] : ['Contactados en la semana', n0(new Set(Object.values(R.contactos).flatMap((x) => [...x.choferes])).size), null],
     ['Cumplimiento DiDi', total ? pct(total.peso ?? total.cumplimiento, 1) : '-', null],
   ];
   const tw = (W - 2 * M - 2 * 4) / 3, th = 21;
@@ -266,5 +266,5 @@ export async function reportePdf(R, w, wPrev, ini, fin) {
     doc.text(limpio(`Generado el ${gen} por ${S.yo.nombre} · Portal ${marca().portal} · Uso interno, contiene datos personales`), M, 291.5);
     doc.text(`Página ${i} de ${paginas}`, W - M, 291.5, { align: 'right' });
   }
-  doc.save(`Reporte_ejecutivo_${w}${R.rec ? `_${R.recNombre.replace(/s+/g, '_')}` : ''}_${marca().archivo}.pdf`);
+  doc.save(`Reporte_ejecutivo_${w}${R.rec ? `_${R.recNombre.replace(/\s+/g, '_')}` : ''}_${marca().archivo}.pdf`);
 }

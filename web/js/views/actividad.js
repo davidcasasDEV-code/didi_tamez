@@ -3,8 +3,8 @@ import { S, esAdmin, esDev } from '../app.js';
 import { api } from '../api.js';
 import { esc, icon, hace, fmtFecha, titulo, avatar } from '../util.js';
 
-const ICONO = { whatsapp: 'wa', llamada: 'phone', visita: 'pin', nota: 'note', estatus: 'check', asignacion: 'users', import: 'upload', copiado: 'copy' };
-const VERBO = { whatsapp: 'WhatsApp', llamada: 'Llamada', visita: 'Visita', nota: 'Nota', estatus: 'Estatus', asignacion: 'Asignación', import: 'Importación' };
+const ICONO = { whatsapp: 'wa', llamada: 'phone', visita: 'pin', nota: 'note', estatus: 'check', asignacion: 'users', import: 'upload', copiado: 'copy', bloqueo: 'lock', ajuste: 'gear', suscripcion: 'key' };
+const VERBO = { whatsapp: 'WhatsApp', llamada: 'Llamada', visita: 'Visita', nota: 'Nota', estatus: 'Estatus', asignacion: 'Asignación', import: 'Importación', bloqueo: 'Bloqueo', ajuste: 'Ajuste', suscripcion: 'Suscripción' };
 
 export function eventoHtml(e, { sinNombre = false } = {}) {
   const chofer = e.extra?.nombre && !sinNombre && e.id && !e.id.startsWith('_')

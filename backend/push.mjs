@@ -5,7 +5,7 @@
 import crypto from 'node:crypto';
 import { SSMClient, GetParameterCommand, PutParameterCommand } from '@aws-sdk/client-ssm';
 
-const RUTA_SSM = '/DIDI_Choferes_Tamez/push/vapid';
+const RUTA_SSM = `/${process.env.PREFIJO}/push/vapid`;
 const b64u = (b) => Buffer.from(b).toString('base64url');
 const desdeB64u = (s) => Buffer.from(String(s), 'base64url');
 

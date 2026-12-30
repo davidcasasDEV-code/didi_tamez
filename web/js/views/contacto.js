@@ -2,13 +2,11 @@
 import { esc, icon, avatar, modal, copiar, toast } from '../util.js';
 import { botonInstalar, conectarInstalar, verNovedades, versionActual } from '../pwa.js';
 import { getToken, marca, enDemo } from '../api.js';
+import { CLIENTE } from '../cliente.js';
 
-const SOCIOS = [
-  { nombre: 'David Alejandro Casas López', tel: '8118002801' },
-  { nombre: 'Jorge Tamez Leal', tel: '8121521293' },
-];
-// El QR (assets/qr-portal.png) apunta a esta dirección; si cambia el dominio, se regenera la imagen.
-const URL_PORTAL = 'https://d30n1fqc5gkqe7.cloudfront.net/';
+// Contactos de ITIA y liga de este portal: vienen de cliente/cliente.json. El QR (assets/qr-portal.png) apunta a la misma liga.
+const SOCIOS = CLIENTE.contactos;
+const URL_PORTAL = CLIENTE.url;
 const fmtTel = (t) => `${t.slice(0, 2)} ${t.slice(2, 6)} ${t.slice(6)}`;
 
 const QUE_HACEMOS = [
@@ -17,6 +15,16 @@ const QUE_HACEMOS = [
   ['note', 'Reportes para el dueño', 'Resumen semanal y reporte ejecutivo en PDF, listos para decidir.'],
 ];
 
+export const contactosHtml = () => `<div class="socios">${SOCIOS.map((s) => `
+    <div class="card socio">
+      <div class="row">${avatar(s.nombre, s.tel)}<div style="min-width:0"><b>${esc(s.nombre)}</b><div class="small muted">Socio · ITIA</div></div></div>
+      <div class="socio-tel">${icon('phone')} ${esc(fmtTel(s.tel))}</div>
+      <div class="row">
+        <a class="btn" href="tel:+52${esc(s.tel)}">${icon('phone')} Llamar</a>
+        <a class="btn wa" href="https://wa.me/52${esc(s.tel)}" target="_blank" rel="noopener">${icon('wa')} WhatsApp</a>
+      </div>
+    </div>`).join('')}
+  </div>`;
 export function contactoHtml() {
   return `
   <div class="card itia-hero">
@@ -31,16 +39,8 @@ export function contactoHtml() {
     </div>
   </div>
   <h2 class="sec-h">Contáctanos</h2>
-  <div class="socios">${SOCIOS.map((s) => `
-    <div class="card socio">
-      <div class="row">${avatar(s.nombre, s.tel)}<div style="min-width:0"><b>${esc(s.nombre)}</b><div class="small muted">Socio · ITIA</div></div></div>
-      <div class="socio-tel">${icon('phone')} ${esc(fmtTel(s.tel))}</div>
-      <div class="row">
-        <a class="btn" href="tel:+52${esc(s.tel)}">${icon('phone')} Llamar</a>
-        <a class="btn wa" href="https://wa.me/52${esc(s.tel)}" target="_blank" rel="noopener">${icon('wa')} WhatsApp</a>
-      </div>
-    </div>`).join('')}
-  </div>
+  ${contactosHtml()}
+  <p class="small muted" style="margin:0 0 14px">Para operar el portal y dar soporte, ITIA mantiene una cuenta técnica que no muestra choferes ni cifras.</p>
   <div class="card qr-card ${enDemo() ? 'hidden' : ''}">
     <img class="qr-img" src="assets/qr-portal.png" alt="Código QR del portal" width="180" height="180">
     <div class="qr-txt">
@@ -49,13 +49,13 @@ export function contactoHtml() {
         En Android, toca «Instalar app»; en iPhone, ábrelo en Safari y agrégalo a inicio.</p>
       <div class="qr-url">${esc(URL_PORTAL)}</div>
       <div class="row" style="flex-wrap:wrap">
-        <a class="btn sm" href="assets/qr-portal.png" download="QR - Portal Choferes Tamez.png">${icon('down')} Descargar QR</a>
+        <a class="btn sm" href="assets/qr-portal.png" download="QR - ${esc(marca().portal)}.png">${icon('down')} Descargar QR</a>
         <button class="btn sm" id="bcopiar" type="button">${icon('copy')} Copiar liga</button>
       </div>
     </div>
   </div>
   <div class="card row ver-card">
-    <div class="ver-txt"><b>Portal ${marca().portal}</b><div class="small muted">Versión ${esc(versionActual() ? 'v' + versionActual() : '')} · un servicio de ITIA</div></div>
+    <div class="ver-txt"><b>Portal ${esc(marca().portal)}</b><div class="small muted">Versión ${esc(versionActual() ? 'v' + versionActual() : '')} · un servicio de ITIA</div></div>
     <button class="btn sm" id="bnov" type="button">${icon('spark')} Novedades</button>
     ${botonInstalar('btn sm primary', 'binstalar3')}
     ${getToken() ? '<span data-avisos="btn sm"></span>' : ''}

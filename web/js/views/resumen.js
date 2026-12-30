@@ -1,8 +1,9 @@
 // Resumen semanal global: indicadores DiDi, Asignaciones (los 300), contactos del equipo y Reclutamiento, por semana.
 import { S, usuarioNombre, esAdmin as esAdminR } from '../app.js';
 import { api, marca } from '../api.js';
+import { reporteGananciasBoton } from './ganancias.js';
 import { esc, icon, fmtNum, fmtMoney, fmtPct, toast, cargarXLSX, titulo, avatar } from '../util.js';
-import { semanaLabel, semanaLabelInfo, partesRecluta, enEquipo } from '../logic.js';
+import { semanaLabel, semanaLabelInfo, partesRecluta, enEquipo, segmentoSemana } from '../logic.js';
 
 // Lunes 00:00 y lunes siguiente (hora local) de una semana ISO "2026-W48"
 function rangoSemana(k) {
@@ -13,16 +14,6 @@ function rangoSemana(k) {
   return { ini: lunes, fin };
 }
 const fechaCorta = (d) => d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
-
-/** Segmento de la lista de asignados para una semana dada (mismas reglas que Asignaciones). */
-function segmentoSemana(m, mPrev, u) {
-  if (!m || m.fuente !== 'asignados') return null;
-  const v = +m.viajes || 0; const t0 = +m.tsh || 0; const t1 = mPrev ? +mPrev.tsh || 0 : 0;
-  if (v === 0) return 'A';
-  if (v < u.b_viajes_max || (t1 > 0 && t0 <= t1 * (1 - u.b_caida_tsh_pct / 100))) return 'B';
-  if (v > u.c_viajes_min) return 'C';
-  return null;
-}
 
 let eventosCache = { desde: null, evs: [] };
 window.addEventListener('demo-cambio', () => { eventosCache = { desde: null, evs: [] }; });
@@ -45,8 +36,10 @@ export async function renderResumen(el) {
     <div class="tabs" style="margin:0">${semanas.map((s) => `<button class="tab ${s === w ? 'active' : ''}" data-sem="${s}">${semanaLabel(s)}</button>`).join('')}</div>
     ${esAdminR() ? `<select class="input" id="rsrec" style="width:auto"><option value="">Todo el equipo</option>${usuariosF.map((x) => `<option value="${esc(x.usuario)}" ${rec === x.usuario ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select>` : ''}
     <button class="btn" id="rsexp">${icon('down')} Exportar Excel</button>
-    <button class="btn primary" id="rspdf">${icon('doc')} Reporte ejecutivo PDF</button></div>
+    <button class="btn primary" id="rspdf">${icon('doc')} Reporte ejecutivo PDF</button>
+    ${esAdminR() ? `<button class="btn" id="rsgan">${icon('money')} Reporte de ganancias PDF</button>` : ''}</div>
     <div id="rsbody"><div class="muted">Cargando…</div></div>`;
+  el.querySelector('#rsgan')?.addEventListener('click', (e) => reporteGananciasBoton(e.currentTarget));
   el.querySelectorAll('[data-sem]').forEach((b) => (b.onclick = () => { S.ui.resSemana = b.dataset.sem; renderResumen(el); }));
   el.querySelector('#rsrec')?.addEventListener('change', (e) => { S.ui.resRec = e.target.value; renderResumen(el); });
 
@@ -86,7 +79,7 @@ function calcular(w, wPrev, evsTodos, rec = '') {
   const segs = (sem) => {
     const c = { A: 0, B: 0, C: 0 };
     if (!sem) return c;
-    asign.forEach((d) => { const s = segmentoSemana(S.data.metricas[d.ch.id]?.[sem], prevDe(d.ch.id, sem), u); if (s) c[s]++; });
+    asign.forEach((d) => { if (d.enBloqueo) return; const s = segmentoSemana(S.data.metricas[d.ch.id]?.[sem], prevDe(d.ch.id, sem), u); if (s) c[s]++; });
     return c;
   };
   // ---- Contactos del equipo en la semana
@@ -117,7 +110,7 @@ function calcular(w, wPrev, evsTodos, rec = '') {
   // ---- Mayores caídas de viajes (asignados) contra su semana anterior con datos: lista para actuar
   const caidas = asign.map((d) => {
     const m = S.data.metricas[d.ch.id]?.[w]; const p = prevDe(d.ch.id, w);
-    if (!m || !p || !(+p.viajes > 0)) return null;
+    if (d.enBloqueo || !m || !p || !(+p.viajes > 0)) return null; // un bloqueado no se contacta por bajar viajes
     return { id: d.ch.id, nombre: d.ch.nombre, antes: +p.viajes, ahora: +m.viajes || 0, caida: (+p.viajes) - (+m.viajes || 0), asignado: d.ch.asignado_a, seg: segmentoSemana(m, p, u) };
   }).filter((x) => x && x.caida > 0).sort((a, b) => b.caida - a.caida).slice(0, 10);
   // ---- Mayores aumentos de viajes: lo contrario, para ver a quién le está yendo mejor (y si el equipo le dio seguimiento)
@@ -190,7 +183,7 @@ function pintar(R, w, wPrev) {
     ${tile('Con al menos 1 viaje', `${fmtNum(o.activos)} <span class="small muted">de ${fmtNum(o.n)}</span>`, fmtPct(o.n ? o.activos / o.n : 0), delta(o.activos, p?.activos))}
     ${tile('Viajes por conductor', fmtNum(o.vpc, 1), '', delta(o.vpc, p?.vpc))}
     ${tile('Horas conectado (prom.)', fmtNum(o.hpc, 1), '', delta(o.hpc, p?.hpc))}
-    ${tile('Ingreso por viajes', fmtMoney(o.ingreso), '', delta(o.ingreso, p?.ingreso, true))}
+    ${esAdminR() ? tile('Ingreso por viajes', fmtMoney(o.ingreso), '', delta(o.ingreso, p?.ingreso, true)) : ''}
     ${tile('Segmentos A / B / C', `<span class="seg A">${R.segs.A}</span> <span class="seg B">${R.segs.B}</span> <span class="seg C">${R.segs.C}</span>`, wPrev ? `antes: ${R.segsPrev.A} / ${R.segsPrev.B} / ${R.segsPrev.C}` : '')}
   </div>
 
@@ -268,7 +261,7 @@ async function exportar(R, w) {
       ['Asignaciones', 'Esta semana', 'Semana anterior'],
       ['Conductores con datos', o.n, p.n ?? ''], ['Viajes totales', o.viajes, p.viajes ?? ''], ['Con al menos 1 viaje', o.activos, p.activos ?? ''],
       ['Viajes por conductor', +(o.vpc || 0).toFixed(1), p.vpc != null ? +p.vpc.toFixed(1) : ''], ['Horas conectado promedio', +(o.hpc || 0).toFixed(1), p.hpc != null ? +p.hpc.toFixed(1) : ''],
-      ['Ingreso por viajes', Math.round(o.ingreso || 0), p.ingreso != null ? Math.round(p.ingreso) : ''],
+      ...(esAdminR() ? [['Ingreso por viajes', Math.round(o.ingreso || 0), p.ingreso != null ? Math.round(p.ingreso) : '']] : []),
       ['Segmento A', R.segs.A, R.segsPrev.A], ['Segmento B', R.segs.B, R.segsPrev.B], ['Segmento C', R.segs.C, R.segsPrev.C], [],
       ['Indicadores DiDi', 'Actual', 'Meta', 'Cumplimiento'], ...(R.kpis || []).map((k) => [k.indicador, k.actual, k.target, k.cumplimiento ?? k.peso]),
     ];

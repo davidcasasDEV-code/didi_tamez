@@ -2,10 +2,11 @@
 import { S, esAdmin, usuarioNombre, recargar, hashParams } from '../app.js';
 import { api, enDemo } from '../api.js';
 import { esc, icon, fmtNum, fmtMoney, fmtFecha, celBonito, telLink, waLink, toast, modal, copiar, titulo, hace, confirmar } from '../util.js';
-import { ESTATUS_CONTACTO, SEGMENTOS, semanaLabel, variables, llenar, sugerida, VARIABLES_DISPONIBLES } from '../logic.js';
+import { ESTATUS_CONTACTO, SEGMENTOS, BLOQUEO_MOTIVOS, semanaLabel, variables, llenar, sugerida, VARIABLES_DISPONIBLES } from '../logic.js';
 import { segHtml, estatusHtml } from './choferes.js';
 import { eventoHtml } from './actividad.js';
 import { waListo, componerWa } from '../wa.js';
+import { abrirBloqueo, estadoBloqueoHtml, diasBloqueado } from './bloqueados.js';
 
 let abiertoId = null;
 const RESULTADOS = ['Respondió SÍ (quiere el soporte)', 'Respondió NO (no quiere el soporte)', 'Respondió', 'Se queda', 'Se quiere ir · se mandó liga de salida', 'Sin respuesta', 'Número equivocado', 'Buzón / no contesta', 'Otro trabajo', 'No le entran viajes', 'Tarifas', 'Beneficios', 'Agendó visita a oficina', 'Subirá documentos', 'Ya subió documentos', 'Problema con la app', 'Otro'];
@@ -75,12 +76,18 @@ function pintar(dr, d) {
       </div>
     </div>
 
+    ${c.bloqueo ? `<div class="card ${c.bloqueo.activo ? 'aviso-bad' : ''}"><div class="row"><h3 style="flex:1">${c.bloqueo.activo ? 'Cuenta bloqueada por DiDi' : 'Tuvo la cuenta bloqueada'}</h3>${estadoBloqueoHtml(c.bloqueo)}</div>
+      <div class="small" style="margin-top:6px">${esc(BLOQUEO_MOTIVOS[c.bloqueo.motivo] || '')} · desde ${esc(fmtFecha(c.bloqueo.fecha + 'T12:00:00'))} (${diasBloqueado(c.bloqueo)} días)${c.bloqueo.folio ? ` · folio ${esc(c.bloqueo.folio)}` : ''}</div>
+      ${c.bloqueo.ultima_nota ? `<div class="small muted" style="margin-top:4px">${esc(c.bloqueo.ultima_nota)}</div>` : ''}
+      <button class="btn sm" id="dblo" style="margin-top:8px">${c.bloqueo.activo ? 'Registrar avance' : 'Ver o reabrir'}</button></div>`
+    : `<div class="row"><button class="btn sm" id="dblo">${icon('lock')} Marcar como bloqueado por DiDi</button></div>`}
+
     ${ws.length ? `<div class="card"><h3 style="margin-bottom:8px">Comparativa por semana</h3>
       <div class="table-wrap" style="border:0"><table class="t"><thead><tr><th></th>${ws.map((w, i) => `<th class="num">${semanaLabel(w)}${i === 0 ? ' (última)' : ''}</th>`).join('')}</tr></thead><tbody>
-      ${fila('Viajes', 'viajes')}${fila('Horas conectado (TSH)', 'tsh', 1)}${fila('Ingreso por viajes', 'ingreso', 0, true)}
+      ${fila('Viajes', 'viajes')}${fila('Horas conectado (TSH)', 'tsh', 1)}${esAdmin() ? fila('Ingreso por viajes', 'ingreso', 0, true) : ''}
       ${ws.some((w) => m[w]?.iph) ? fila('Ingreso por hora', 'iph', 0, true) : ''}
       </tbody></table></div>
-      <div class="small muted" style="margin-top:6px">Última semana vs. promedio de las previas: viajes ${pct(d.trend.viajes)}, ingreso ${pct(d.trend.ingreso)}, horas ${pct(d.trend.tsh)}</div></div>` : ''}
+      <div class="small muted" style="margin-top:6px">Última semana vs. promedio de las previas: viajes ${pct(d.trend.viajes)}, ${esAdmin() ? `ingreso ${pct(d.trend.ingreso)}, ` : ''}horas ${pct(d.trend.tsh)}</div></div>` : ''}
 
     ${c.docs ? `<div class="card"><h3 style="margin-bottom:8px">Documentos</h3><div class="docs">
       ${[['ine', 'INE'], ['licencia', 'Licencia'], ['tarjeta', 'Tarjeta de circ.'], ['foto', 'Foto de perfil'], ['bgc', 'Antecedentes (BGC)']].map(([k, l]) => `<span class="badge ${docCls(c.docs[k] || '')}">${l}: ${esc(c.docs[k] || 'sin dato')}</span>`).join('')}
@@ -151,6 +158,7 @@ function pintar(dr, d) {
   dr.querySelector('#ddel')?.addEventListener('click', () => eliminar(c));
   const cel = dr.querySelector('#dcel');
   cel.onblur = () => { if (cel.value.trim() !== (c.celular_alt || '')) patch(c.id, { celular_alt: cel.value.trim() }, 'Celular guardado'); };
+  dr.querySelector('#dblo').onclick = () => abrirBloqueo(c.id);
   dr.querySelector('#dwa')?.addEventListener('click', () => abrirPlantillas(c.id));
   dr.querySelector('#dtel')?.addEventListener('click', () => toast('¿Registrar esta llamada?', { accion: 'Registrar', onAccion: () => seguimiento(c.id, { tipo: 'llamada', resultado: 'Llamada realizada' }) }));
   dr.querySelector('#dasig')?.addEventListener('change', async (e) => {
@@ -241,7 +249,7 @@ export async function seguimiento(id, body) {
 }
 
 // ---------------------------------------------------------------- plantillas
-/** Con la API de WhatsApp conectada se envía desde el número de Autos Tamez; si no, se abre el WhatsApp propio (wa.me). */
+/** Con la API de WhatsApp conectada se envía desde el número del aliado; si no, se abre el WhatsApp propio (wa.me). */
 export function abrirPlantillas(id) {
   if (waListo()) return componerWa(id);
   return abrirPlantillasManual(id);

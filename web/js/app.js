@@ -12,6 +12,11 @@ import { renderActividad } from './views/actividad.js';
 import { renderImportar } from './views/importar.js';
 import { renderAdmin } from './views/admin.js';
 import { renderSistema } from './views/sistema.js';
+import { renderGanancias } from './views/ganancias.js';
+import { renderBloqueados } from './views/bloqueados.js';
+import { pantallaSuspendido } from './views/suscripcion.js';
+import { renderActivar } from './views/activar.js';
+import { vigilarErrores } from './monitoreo.js';
 import { abrirChofer, refrescarDrawer } from './views/chofer.js';
 import { renderContacto, abrirContacto } from './views/contacto.js';
 import { botonInstalar, conectarInstalar, registrarSW, avisarNovedades, cargarNovedades, verNovedades, versionActual, invitarAvisos } from './pwa.js';
@@ -30,7 +35,7 @@ export const esAdmin = () => S.yo?.rol === 'admin';
 /** Dueño del sistema (ITIA): solo ve Sistema, Actividad y Contacto; el servidor no le envía datos. */
 export const esDev = () => S.yo?.rol === 'dev';
 export const ROL = { admin: 'Administrador', reclutador: 'Reclutador', dev: 'DEV · ITIA' };
-export const usuarioNombre = (u) => (S.data?.usuarios.find((x) => x.usuario === u) || S.data?.devs?.find((x) => x.usuario === u))?.nombre || u || 'Sin asignar';
+export const usuarioNombre = (u) => S.data?.usuarios.find((x) => x.usuario === u)?.nombre || u || 'Sin asignar';
 
 const VISTAS = {
   sistema: { label: 'Sistema', icon: 'gear', render: renderSistema, dev: true },
@@ -38,11 +43,13 @@ const VISTAS = {
   resumen: { label: 'Resumen semanal', corto: 'Resumen', icon: 'note', render: renderResumen },
   choferes: { label: 'Asignaciones', corto: 'Asignados', icon: 'car', render: renderChoferes },
   reclutamiento: { label: 'Reclutamiento', corto: 'Reclutas', icon: 'users', render: renderReclutamiento },
+  bloqueados: { label: 'Bloqueados', icon: 'lock', render: renderBloqueados, movil: false },
+  ganancias: { label: 'Ganancias', icon: 'money', render: renderGanancias, admin: true },
   mensajes: { label: 'Mensajes', corto: 'Mensajes', icon: 'wa', render: renderMensajes, oculto: !MENSAJERIA_ACTIVA },
-  actividad: { label: 'Actividad', icon: 'pulse', render: renderActividad, dev: 'tambien' },
-  importar: { label: 'Importar', icon: 'upload', render: renderImportar }, // todo el equipo puede importar los Excel de DiDi
-  admin: { label: 'Administración', corto: 'Admin', icon: 'gear', render: renderAdmin, admin: true },
-  // En celular no cabe en la barra de abajo: se abre desde el menú de usuario
+  actividad: { label: 'Actividad', icon: 'pulse', render: renderActividad, dev: 'tambien', movil: false },
+  importar: { label: 'Importar', icon: 'upload', render: renderImportar, movil: false }, // los de DiDi solo el administrador; cada reclutador su Excel de reclutas
+  admin: { label: 'Administración', corto: 'Admin', icon: 'gear', render: renderAdmin, admin: true, movil: false },
+  // movil: false → en celular va dentro de «Más»
   contacto: { label: 'Contacto', icon: 'info', render: renderContacto, movil: false, dev: 'tambien' },
 };
 const permitida = (k) => { const x = VISTAS[k]; return !!x && !x.oculto && (esDev() ? !!x.dev : x.dev !== true && (!x.admin || esAdmin())); };
@@ -55,8 +62,6 @@ export function hashParams() { return new URLSearchParams(location.hash.split('?
 // ---------------------------------------------------------------- datos
 export async function cargar({ silencioso = false } = {}) {
   const data = await api('/bootstrap');
-  // Las cuentas DEV no trabajan choferes: van aparte para que no salgan en listas ni filtros del equipo
-  if (data.yo.rol !== 'dev') { data.devs = data.usuarios.filter((u) => u.rol === 'dev'); data.usuarios = data.usuarios.filter((u) => u.rol !== 'dev'); }
   S.data = data; S.yo = data.yo; S.version = data.version; S.sincronizado = new Date();
   S.d = derivar(data);
   if (MENSAJERIA_ACTIVA) await cargarEstadoWa();
@@ -118,7 +123,7 @@ function renderLogin(msg = '') {
   $('#root').innerHTML = `
   <div class="login-wrap"><div class="login-card">
     <img class="logo" src="assets/didi-mark.jpg" alt="">
-    <h1>Choferes Tamez</h1>
+    <h1>${esc(marca().portal)}</h1>
     <p class="muted" style="margin:4px 0 0">Seguimiento de conductores · Aliado Autorizado de DiDi</p>
     <form id="flogin" autocomplete="on">
       <label class="field">Usuario<input class="input" name="usuario" autocomplete="username" required autocapitalize="none"></label>
@@ -142,14 +147,18 @@ function renderLogin(msg = '') {
     try {
       const r = await api('/login', { method: 'POST', body: { usuario: f.get('usuario'), password: f.get('password') } });
       setToken(r.token); await iniciar();
-    } catch (err) { $('#lerr').textContent = err.message; btn.disabled = false; }
+    } catch (err) { if (err.codigo === 'suspendido') return; const le = $('#lerr'); if (le) { le.textContent = err.message; btn.disabled = false; } }
   };
 }
 
 // ---------------------------------------------------------------- layout
 function navHtml(clase) {
   const v = permitida(vistaActual()) ? vistaActual() : inicio();
-  return Object.entries(VISTAS).filter(([k, x]) => permitida(k) && !(clase === 'm' && x.movil === false)).map(([k, x]) => {
+  let lista = Object.entries(VISTAS).filter(([k]) => permitida(k));
+  // En celular caben 5: las de uso diario y «Más» con el resto
+  const resto = clase === 'm' && lista.length > 5 ? lista.filter(([, x]) => x.movil === false) : [];
+  if (resto.length) lista = lista.filter(([, x]) => x.movil !== false);
+  return lista.map(([k, x]) => {
     let badge = '';
     if (k === 'mensajes') {
       const n = [...S.d.values()].filter((d) => d.ch.wa_no_leidos > 0).length;
@@ -160,14 +169,20 @@ function navHtml(clase) {
       if (mios) badge = `<span class="badge b-brand">${mios}</span>`;
     }
     return `<a href="#/${k}" class="${v === k ? 'active' : ''}">${icon(x.icon)}<span>${clase === 'm' ? x.corto || x.label : x.label}</span>${clase === 'm' ? '' : badge}</a>`;
-  }).join('');
+  }).join('') + (resto.length ? `<a href="#" data-mas class="${resto.some(([k]) => k === v) ? 'active' : ''}">${icon('mas')}<span>Más</span></a>` : '');
 }
+
+function abrirMas() {
+  const m = modal(`<h2>Más secciones</h2><div class="grid">${Object.entries(VISTAS).filter(([k, x]) => permitida(k) && x.movil === false).map(([k, x]) => `<button class="btn" data-ir="${k}" style="padding:12px 14px">${icon(x.icon)} ${x.label}</button>`).join('')}</div><div class="actions"><button class="btn" data-close>Cerrar</button></div>`);
+  m.el.querySelectorAll('[data-ir]').forEach((b) => (b.onclick = () => { m.close(); ir(b.dataset.ir); }));
+}
+document.addEventListener('click', (e) => { if (e.target.closest?.('[data-mas]')) { e.preventDefault(); abrirMas(); } });
 
 function shell() {
   $('#root').innerHTML = `
   <div class="app">
     <aside class="side">
-      <div class="brand"><img src="assets/didi-mark.jpg" alt=""><div><b>${marca().portal}</b><span>Aliado Autorizado DiDi</span></div></div>
+      <div class="brand"><img src="assets/didi-mark.jpg" alt=""><div><b>${esc(marca().portal)}</b><span>Aliado Autorizado DiDi</span></div></div>
       <nav class="nav" id="nav">${navHtml()}</nav>
       <div class="foot">
         <div class="live"><i></i><span>En vivo</span></div>
@@ -185,7 +200,7 @@ function shell() {
       </div>
     </aside>
     <main class="main">
-      <div class="mobile-top"><img src="assets/didi-mark.jpg" alt=""><b style="flex:1">${marca().portal}</b>
+      <div class="mobile-top"><img src="assets/didi-mark.jpg" alt=""><b style="flex:1">${esc(marca().portal)}</b>
         <div class="live"><i></i><span>En vivo</span></div>
         <button class="btn icon sm" id="btema2">${icon(temaIcon())}</button>
         <button class="btn icon sm" id="bmenu">${icon('user')}</button></div>
@@ -254,6 +269,20 @@ function cambiarPassword() {
 }
 
 function salir() { if (enDemo()) return salirDemo(); setToken(null); S.data = null; location.hash = ''; renderLogin(); }
+// Suscripción en espera de renovación: se quita lo que hubiera en pantalla y se vuelve a intentar cada 20 s
+let suspendido = false; let reintento;
+window.addEventListener('suspendido', () => {
+  if (suspendido || enDemo()) return;
+  suspendido = true; clearTimeout(pollTimer); S.data = null; S.d = new Map();
+  document.querySelectorAll('.drawer, .drawer-scrim, .modal, .modal-scrim').forEach((x) => x.remove());
+  const probar = async () => {
+    clearTimeout(reintento); if (!getToken()) return;
+    try { await api('/version'); suspendido = false; $('#root').innerHTML = ''; iniciar(); return; } catch (e) { if (e.codigo !== 'suspendido' && !getToken()) return; }
+    reintento = setTimeout(probar, POLL_MS);
+  };
+  pantallaSuspendido($('#root'), { conSesion: !!getToken(), reintentar: probar, salir: () => { suspendido = false; clearTimeout(reintento); setToken(null); renderLogin(); } });
+  reintento = setTimeout(probar, POLL_MS);
+});
 window.addEventListener('sesion-expirada', () => renderLogin('Tu sesión expiró. Vuelve a entrar.'));
 
 // ---------------------------------------------------------------- render
@@ -298,12 +327,14 @@ async function iniciar() {
     if (guardado()) { if ((await api('/bootstrap')).yo.rol === 'dev') await activarDemo(guardado()); else guardado(null); }
     await cargar(); if (enDemo()) { ultimaVista = vistaActual(); poll(); return; }
     ultimaVista = vistaActual(); poll(); avisarNovedades().then(() => { const t = $('#vtag'); if (t) t.textContent = 'v' + versionActual(); invitarAvisos(); }); }
-  catch (e) { if (getToken()) renderLogin(e.message); }
+  catch (e) { if (getToken() && e.codigo !== 'suspendido') renderLogin(e.message); }
 }
 
 registrarSW();
+vigilarErrores(() => ({ vista: vistaActual(), version: versionActual() }));
 cargarNovedades();
-if (getToken()) iniciar(); else renderLogin();
+if (vistaActual() === 'activar') renderActivar($('#root'), hashParams().get('t'), () => iniciar());
+else if (getToken()) iniciar(); else renderLogin();
 
 // Tablas "resp": en celular cada celda muestra el nombre de su columna (ver styles.css). Se etiquetan solas al pintarse.
 function etiquetarTablas(root = document) {

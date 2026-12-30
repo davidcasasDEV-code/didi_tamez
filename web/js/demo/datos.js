@@ -13,7 +13,7 @@ function semanaIso(d) {
 }
 
 export function sembrar(hash) {
-  const ahora = new Date(); const T = { Usuarios: [], Choferes: [], Semanas: [], Seguimiento: [], Plantillas: [], Config: [], Mensajes: [] };
+  const ahora = new Date(); const T = { Usuarios: [], Choferes: [], Semanas: [], Seguimiento: [], Plantillas: [], Config: [], Mensajes: [], Finanzas: [] };
   const lunes = new Date(ahora); lunes.setHours(0, 0, 0, 0); lunes.setDate(lunes.getDate() - ((lunes.getDay() || 7) - 1));
   const W = [1, 2, 3].map((k) => { const d = new Date(lunes); d.setDate(d.getDate() - 7 * k + 3); return semanaIso(d); });
   const us = [['demo', 'Roberto Aliado', 'admin'], ['laura', 'Laura Equipo', 'reclutador'], ['miguel', 'Miguel Equipo', 'reclutador'], ['sandra', 'Sandra Equipo', 'reclutador'], ['pablo', 'Pablo Equipo', 'reclutador'], ['dev', 'ITIA', 'dev']];
@@ -57,6 +57,19 @@ export function sembrar(hash) {
     { indicador: 'Conductores contactados', actual: 0.88 + d, target: 0.9, cumplimiento: (0.88 + d) / 0.9, peso: 0.3 }, { indicador: 'Nuevos conductores activados', actual: 13 + k, target: 15, cumplimiento: (13 - k) / 15, peso: 0.3 },
     { indicador: 'Retención de conductores', actual: 0.83 + d, target: 0.85, cumplimiento: (0.83 + d) / 0.85, peso: 0.25 }, { indicador: 'Recuperación', actual: 6, target: 10, cumplimiento: 0.6, peso: 0.15 },
     { indicador: 'Total', actual: null, target: null, cumplimiento: 0.89 + d, peso: 0.89 + d }] }));
+  // Ganancias: 12 semanas de historial (las 3 últimas salen de las métricas de arriba)
+  T.Semanas.filter((s) => s.id !== '_GENERAL').forEach((s) => T.Finanzas.push({ semana: s.semana, id: s.id, fuente: s.fuente, viajes: s.viajes, tsh: s.tsh, ingreso: s.ingreso }));
+  const base3 = T.Finanzas.filter((s) => s.semana === W[2]);
+  for (let k = 4; k <= 12; k++) { const d = new Date(lunes); d.setDate(d.getDate() - 7 * k + 3); const w = semanaIso(d); const f = 1 - (k - 3) * 0.035 + Math.sin(k * 1.7) * 0.06; base3.forEach((s) => { const v = Math.round(s.viajes * f * (0.8 + rnd() * 0.4)); T.Finanzas.push({ ...s, semana: w, viajes: v, tsh: +(v * 0.47).toFixed(1), ingreso: Math.round(v * ent(62, 84)) }); }); }
+  // Cuentas bloqueadas por DiDi, en distintas etapas
+  [[8, 'en_soporte', 'mal_uso', 9, 'DEMO-1042', 'Soporte pidió una identificación; ya se envió.'], [61, 'apelacion', 'robo_identidad', 16, 'DEMO-0987', 'Se mandó la denuncia. Esperando resolución.'], [130, 'por_reportar', 'documentos', 2, '', 'La licencia aparece vencida.'], [175, 'reactivado', 'mal_uso', 24, 'DEMO-0911', 'DiDi restableció la cuenta.']].forEach(([i, estado, motivo, dias, folio, nota]) => {
+    const c = T.Choferes[i]; const f = new Date(ahora - dias * 864e5); const act = new Date(ahora - Math.min(dias, dias === 16 ? 7 : 1) * 864e5);
+    c.bloqueo = { estado, motivo, fecha: dia(f), responsable: c.asignado_a, activo: estado !== 'reactivado', folio, ultima_nota: nota, registrado_en: iso(f), actualizado_en: iso(act), actualizado_por: c.asignado_a, cerrado_en: estado === 'reactivado' ? iso(act) : null };
+    evento(c, c.asignado_a, 'bloqueo', f, 'Cuenta bloqueada'); T.Seguimiento[T.Seguimiento.length - 1].nota = nota;
+  });
+  const ren = (n) => dia(new Date(ahora.getTime() + n * 864e5));
+  T.Config.push({ clave: 'ganancia_pct', valor: [{ desde: T.Finanzas.map((s) => s.semana).sort()[0], pct: 4, por: 'Roberto Aliado' }, { desde: W[1], pct: 5, por: 'Roberto Aliado' }] },
+    { clave: 'suscripcion', valor: { estado: 'activa', plan: 'mensual', ultima_renovacion: ren(-26), proximo_cobro: ren(5), historial: [] } });
   T.Plantillas.push(...PLANTILLAS.map((p) => ({ ...p, actualizado_en: iso(lunes) })));
   T.Config.push({ clave: 'version', valor: 1 }, { clave: 'semanas_info', valor: {} }, { clave: 'importaciones', valor: [0, 1, 2].map((k) => ({ fecha: iso(new Date(lunes.getTime() + 34e6 - k * 7 * 864e5)), usuario: 'Laura Equipo', semana: W[k], archivo: 'Lista de conductores asignados.xlsx', tipo: 'asignados', resumen: { nuevos: k === 2 ? 240 : 0, actualizados: k === 2 ? 0 : 240 }, depuradas: [] })) });
   return T;
